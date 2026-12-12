@@ -82,6 +82,7 @@ class MainViewModel(application: Application) :
         },
         onDisconnected = { address ->
             manualRequests.remove(address)
+            _state.update { it.copy(pendingQuality = it.pendingQuality - address) }
             presence.adapter.audio(address, false)
             refreshChanged()
         }
@@ -289,7 +290,7 @@ class MainViewModel(application: Application) :
         val token = restorer.beginManual(address)
         manualRequests[address] = token
         _state.update {
-            it.copy(loading = true, message = null)
+            it.copy(loading = true, message = null, pendingQuality = it.pendingQuality + (address to quality))
         }
 
         connection.withProfile(
@@ -323,7 +324,10 @@ class MainViewModel(application: Application) :
             },
             onResult = { result ->
                 if (!session.valid(permission)) return@withProfile
-                if (manualRequests[address] === token) manualRequests.remove(address)
+                if (manualRequests[address] === token) {
+                    manualRequests.remove(address)
+                    _state.update { it.copy(pendingQuality = it.pendingQuality - address) }
+                }
                 if (!restorer.finishManual(address, token)) {
                     _state.update {
                         it.copy(loading = refreshes.running || manualRequests.isNotEmpty())
