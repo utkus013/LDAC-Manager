@@ -224,4 +224,21 @@ class SettingsInteractionTest {
             assertTrue(minOf(selected, normal, muted) >= 4.5f)
         }
     }
+
+    @Test fun failedCleanupCanBeConfirmedEvenWithoutVisibleLogs() {
+        val retries = AtomicInteger()
+        render {
+            History(emptyList(), "Try Clear again.", {}, { fail() }, {},
+                com.ldacmanager.android.util.Cleanup.FAILED, { retries.incrementAndGet() })
+        }
+        node("No diagnostic history")
+        assertFalse(control("Copy logs").isEnabled)
+        assertTrue(control("Clear history").isEnabled)
+        click("Clear history")
+        node("Clear diagnostic history?")
+        click("Clear history")
+        node("No diagnostic history")
+        assertEquals(1, retries.get())
+    }
+
 }

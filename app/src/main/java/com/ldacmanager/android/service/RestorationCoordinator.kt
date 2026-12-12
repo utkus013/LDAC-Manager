@@ -93,6 +93,11 @@ internal class RestorationCoordinator(
         val normalized = now()
         if (!env.permitted() || address in manual) return
         val pref = env.preference(address)?.takeIf { it.automatic } ?: return
+        // A pre-36 appearance superseded an unresolved loss. Retire only the
+        // automatic generation, never a manual selection or an ordinary duplicate.
+        if (arrival.replacesLegacyConnection && active[address]?.ticket?.connection !== arrival) {
+            cancel(address)
+        }
         val op = active.getOrPut(address) {
             env.logDevice(address, "Scheduling restoration")
             Operation(

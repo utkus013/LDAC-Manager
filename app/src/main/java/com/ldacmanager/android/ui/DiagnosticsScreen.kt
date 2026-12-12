@@ -18,6 +18,7 @@ import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.ldacmanager.android.util.Cleanup
 import com.ldacmanager.android.util.DiagnosticLogger
 import kotlinx.coroutines.launch
 
@@ -26,7 +27,8 @@ internal fun DiagnosticsScreen(logs: List<String>, onBack: () -> Unit, onClear: 
     val status by DiagnosticLogger.status.collectAsState()
     val clipboard = LocalClipboard.current
     val scope = rememberCoroutineScope()
-    History(logs, status, onBack, onClear) {
+    val cleanup by DiagnosticLogger.cleanup.collectAsState()
+    History(logs, status, onBack, onClear, copy = {
         scope.launch {
             val snapshot = DiagnosticLogger.entries.value
             if (snapshot.isEmpty()) return@launch
@@ -36,14 +38,15 @@ internal fun DiagnosticsScreen(logs: List<String>, onBack: () -> Unit, onClear: 
             }
             clipboard.setClipEntry(ClipEntry(clip))
         }
-    }
+    }, cleanup = cleanup, retry = DiagnosticLogger::retryClear)
 }
 
 @Composable
 internal fun History(
-    logs: List<String>, status: String?, back: () -> Unit, clear: () -> Unit, copy: () -> Unit
+    logs: List<String>, status: String?, back: () -> Unit, clear: () -> Unit, copy: () -> Unit,
+    cleanup: Cleanup = Cleanup.IDLE, retry: () -> Unit = {}
 ) {
-    var confirming by rememberSaveable { mutableStateOf(false) }
+    var confirming by rememberSaveable { mutableStateOf<Cleanup?>(null) }
     val colors = MaterialTheme.colorScheme
     Scaffold(contentWindowInsets = WindowInsets.safeDrawing) { pad ->
         Box(Modifier.fillMaxSize().padding(pad), contentAlignment = Alignment.TopCenter) {
@@ -65,7 +68,8 @@ internal fun History(
                                 Spacer(Modifier.width(8.dp))
                                 Text("Copy logs")
                             }
-                            TextButton({ confirming = true }, enabled = logs.isNotEmpty()) {
+                            TextButton({ confirming = cleanup }, enabled = cleanup == Cleanup.FAILED ||
+                            (cleanup == Cleanup.IDLE && logs.isNotEmpty())) {
                                 LineIcon(Symbol.DELETE, LocalContentColor.current)
                                 Spacer(Modifier.width(8.dp))
                                 Text("Clear history")
@@ -92,16 +96,20 @@ internal fun History(
             }
         }
     }
-    if (confirming) ClearConfirmation({ confirming = false }, clear)
+    confirming?.let { request ->
+        val retrying = request == Cleanup.FAILED
+        ClearConfirmation({ confirming = null }, if (retrying) retry else clear, retrying)
+    }
 }
 
 @Composable
-internal fun ClearConfirmation(dismiss: () -> Unit, clear: () -> Unit) {
+internal fun ClearConfirmation(dismiss: () -> Unit, clear: () -> Unit, retrying: Boolean = false) {
     AlertDialog(
         onDismissRequest = dismiss,
         title = { Text("Clear diagnostic history?") },
         text = {
-            Text("This will delete the currently retained diagnostic logs.",
+            Text(if (retrying) "Retry deleting the previously cleared logs. New entries will be kept."
+                else "This will delete the currently retained diagnostic logs.",
                 Modifier.verticalScroll(rememberScrollState()))
         },
         dismissButton = { TextButton(dismiss) { Text("Cancel") } },

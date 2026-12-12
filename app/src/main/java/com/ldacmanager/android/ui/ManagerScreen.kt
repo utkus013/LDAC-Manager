@@ -177,7 +177,12 @@ private fun DeviceSection(
             }
         }
     }
-    if (device.mode != DeviceMode.LDAC) return
+    if (device.mode != DeviceMode.LDAC) {
+        if (device.canDisableOnly(preference?.automatic == true)) {
+            RestorationCard(true, !loading, false) { if (!it) automatic(false) }
+        }
+        return
+    }
     val current = device.codec?.quality
     val note = qualityNote(current, preference?.quality, pending)
     Text("AUDIO QUALITY", Modifier.padding(start = gutter, top = sectionGap, bottom = 10.dp)

@@ -494,4 +494,64 @@ internal class ReadinessTest : RestorationEnvironment {
         assertEquals(0, writes)
         idle()
     }
+
+    private val losses = mutableListOf<(Boolean?) -> Unit>()
+    private fun legacy(): PresenceAdapter {
+        val session = PermissionSession { true }
+        return PresenceAdapter(31, session, AssociationDirectory(31, session, { listOf("A") }, { emptyList() }),
+            { enabled }, { listOf("A") }, {}, { _, done -> losses.add(done) },
+            { address, arrival -> coordinator.scheduleFrom(address, arrival) }, coordinator::disconnected, {})
+    }
+
+    private fun reconnectAt(stage: Int) {
+        val adapter = legacy()
+        adapter.legacy("A", null, true, now())
+        if (stage >= 1) fire(2000)
+        if (stage >= 2) deliver()
+        if (stage >= 3) {
+            configured = LdacQuality.BALANCED
+            verify()
+        }
+        val before = writes
+        ms += 100
+        adapter.legacy("A", null, false, now())
+        adapter.legacy("A", null, true, now())
+        losses.single()(false)
+        if (stage == 1) deliver()
+        assertEquals(before, writes)
+        assertNotNull(coordinator.pendingTickets(adapter::generation)["A"])
+        assertEquals(listOf(ms + 2000), timers.values.toList())
+        error = CodecUnavailable("waiting")
+        repeat(4) { fire(ms + 2000); deliver() }
+        idle()
+    }
+
+    @Test fun legacyReconnectDuringDelay() = reconnectAt(0)
+    @Test fun legacyReconnectDuringAcquisition() = reconnectAt(1)
+    @Test fun legacyReconnectDuringVerificationWait() = reconnectAt(2)
+    @Test fun legacyReconnectDuringRecoveryWait() = reconnectAt(3)
+
+    @Test fun duplicateAndAmbiguousLossKeepOriginalAttempt() {
+        val adapter = legacy()
+        adapter.legacy("A", null, true, now())
+        adapter.legacy("A", null, true, now())
+        adapter.legacy("A", null, false, now())
+        losses.single()(true)
+        fire(2000)
+        deliver()
+        verify()
+        assertEquals(1, writes)
+        idle()
+    }
+
+    @Test fun legacyReconnectDoesNotSupersedeManual() {
+        val adapter = legacy()
+        adapter.legacy("A", null, true, now())
+        val manual = coordinator.beginManual("A")
+        adapter.legacy("A", null, false, now())
+        adapter.legacy("A", null, true, now())
+        assertTrue(coordinator.isManualCurrent("A", manual))
+        assertTrue(timers.isEmpty())
+    }
+
 }

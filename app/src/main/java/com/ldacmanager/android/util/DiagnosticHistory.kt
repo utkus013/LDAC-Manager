@@ -6,6 +6,8 @@ import java.util.concurrent.Executor
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
+internal enum class Cleanup { IDLE, CLEARING, FAILED }
+
 internal interface HistoryStore {
     fun read(): List<String>
     fun write(lines: List<String>, current: () -> Boolean)
@@ -30,6 +32,8 @@ internal class DiagnosticHistory(
     private val labels = mutableMapOf<String, Int>()
     private var store: HistoryStore? = null
     private var generation = 0L
+    private val cleanupState = MutableStateFlow(Cleanup.IDLE)
+    val cleanup = cleanupState.asStateFlow()
     private var needsClear = false
     private var queued = false
 
@@ -75,6 +79,7 @@ internal class DiagnosticHistory(
 
     @Synchronized
     fun clear() {
+        if (needsClear) return
         generation++
         needsClear = true
         labels.clear()
@@ -83,12 +88,22 @@ internal class DiagnosticHistory(
         enqueue()
     }
 
+    // Retry only the disk cleanup. Newer events must survive this operation.
+    @Synchronized
+    fun retryClear() {
+        if (cleanupState.value == Cleanup.FAILED) enqueue()
+    }
+
     @Synchronized
     private fun current(version: Long) = generation == version
 
     // Coalesce a burst into one snapshot, with at most one follow-up while writing.
     private fun enqueue() {
         val storage = store ?: return
+        if (needsClear) {
+            cleanupState.value = Cleanup.CLEARING
+            notice.value = "Clearing saved logs…"
+        }
         if (queued) return
         queued = true
         worker.execute {
@@ -98,7 +113,7 @@ internal class DiagnosticHistory(
             }
             var cleared = false
             val result = runCatching {
-                if (clear) {
+                if (clear && current(version)) {
                     storage.clear()
                     cleared = true
                 }
@@ -109,7 +124,13 @@ internal class DiagnosticHistory(
             synchronized(this) {
                 if (current(version)) {
                     if (cleared) needsClear = false
+                    cleanupState.value = when {
+                        !needsClear -> Cleanup.IDLE
+                        queued -> Cleanup.CLEARING
+                        else -> Cleanup.FAILED
+                    }
                     notice.value = when {
+                        needsClear && queued -> "Clearing saved logs…"
                         needsClear -> "Saved logs could not be cleared. Try Clear again."
                         result.isFailure -> "Could not save logs. Recent events are in memory only."
                         else -> null

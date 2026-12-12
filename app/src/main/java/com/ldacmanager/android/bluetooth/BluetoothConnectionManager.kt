@@ -10,6 +10,8 @@ import android.content.pm.PackageManager
 import android.os.Handler
 import android.os.Looper
 
+internal class BluetoothDisabled : IllegalStateException("Bluetooth unavailable")
+
 class BluetoothConnectionManager(context: Context) {
 
     private val context = context.applicationContext
@@ -32,6 +34,10 @@ class BluetoothConnectionManager(context: Context) {
         }.also { sharedSession = it }
     }
 
+    // A refresh may have started before shutdown. An inaccessible adapter
+    // alone is not proof of shutdown.
+    internal fun isDisabled() = runCatching { adapter?.isEnabled == false }.getOrDefault(false)
+
     fun hasPermission() = session.current() != null
 
     @SuppressLint("MissingPermission")
@@ -45,7 +51,9 @@ class BluetoothConnectionManager(context: Context) {
             return
         }
         val bluetoothAdapter = try {
-            adapter?.takeIf { it.isEnabled } ?: throw IllegalStateException("Bluetooth unavailable")
+            val current = adapter ?: throw IllegalStateException("Bluetooth unavailable")
+            if (!current.isEnabled) throw BluetoothDisabled()
+            current
         } catch (e: Exception) {
             onResult(Result.failure(e))
             return

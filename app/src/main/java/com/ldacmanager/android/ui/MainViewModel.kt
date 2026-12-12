@@ -82,7 +82,7 @@ class MainViewModel(application: Application) :
         },
         onDisconnected = { address ->
             manualRequests.remove(address)
-            _state.update { it.copy(pendingQuality = it.pendingQuality - address) }
+            _state.update { it.disconnected(address) }
             presence.adapter.audio(address, false)
             refreshChanged()
         }
@@ -175,7 +175,7 @@ class MainViewModel(application: Application) :
                             )
                             reads[address] = SystemClock.elapsedRealtimeNanos()
                         } catch (e: Exception) {
-                            error = (e.cause ?: e).message
+                            error = codecError(e)
                         }
                     }
 
@@ -227,7 +227,12 @@ class MainViewModel(application: Application) :
             if (_state.value.hasBluetoothPermission) {
                 DiagnosticLogger.log("Detected ${devices.size} audio device(s)")
             }
-        }.onFailure { showMessage("Bluetooth check failed: ${DiagnosticText.failure(it)}") }
+        }.onFailure { error ->
+            if (!checkPermission()) return
+            val cause = if (error !is BluetoothDisabled && connection.isDisabled()) BluetoothDisabled() else error
+            _state.update { it.refreshFailed(cause) }
+            showMessage("Bluetooth check failed: ${DiagnosticText.failure(cause)}")
+        }
     }
 
     @SuppressLint("MissingPermission")

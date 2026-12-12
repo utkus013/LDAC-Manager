@@ -121,6 +121,8 @@ internal class PresenceAdapter(
                 if (!lossPending || sdk >= 36) return
                 // Older devices may only send this pair for a rapid reconnect.
                 connected.remove(mac)
+                transition(mac, true, Arrival(arrival.source, delivered, replacesLegacyConnection = true))
+                return
             }
             if (appeared && sdk < 36) {
                 transition(mac, true, arrival)

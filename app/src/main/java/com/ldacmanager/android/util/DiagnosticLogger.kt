@@ -8,6 +8,8 @@ object DiagnosticLogger {
         Thread(task, "LDAC diagnostics")
     })
     val entries = history.entries
+    internal val cleanup = history.cleanup
+    internal fun retryClear() { runCatching { history.retryClear() } }
     val status = history.status
 
     fun initialize(app: Context) {

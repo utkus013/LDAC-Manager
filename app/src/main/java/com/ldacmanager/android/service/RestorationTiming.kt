@@ -5,7 +5,7 @@ import com.ldacmanager.android.bluetooth.ProfileTimeout
 import com.ldacmanager.android.bluetooth.ProfileUnavailable
 
 internal enum class Origin { BT, ADDRESS, INFO, A2DP, APP }
-internal class Arrival(val source: Origin, val time: Long)
+internal class Arrival(val source: Origin, val time: Long, val replacesLegacyConnection: Boolean = false)
 
 // Main-looper only. No device identifiers, wall times or platform error text.
 internal class RestorationTiming(

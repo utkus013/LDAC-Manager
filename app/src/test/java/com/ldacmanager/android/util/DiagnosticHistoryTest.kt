@@ -181,4 +181,36 @@ class DiagnosticHistoryTest {
         assertTrue(text.contains("Device 1 · LDAC"))
         assertEquals(history.entries.value, disk.read())
     }
+
+    @Test fun retryDeletesOnlyOldHistoryAndCoalescesRequests() {
+        var broken = true
+        var attempts = 0
+        val history = open(object : HistoryStore by disk {
+            override fun clear() {
+                attempts++
+                if (broken) throw IOException("failed")
+                disk.clear()
+            }
+        })
+        history.log("old")
+        drain()
+        history.clear()
+        history.clear()
+        assertEquals(Cleanup.CLEARING, history.cleanup.value)
+        drain()
+        assertEquals(1, attempts)
+        assertEquals(Cleanup.FAILED, history.cleanup.value)
+        assertTrue(history.entries.value.isEmpty())
+        history.log("new")
+        drain()
+        broken = false
+        history.retryClear()
+        history.retryClear()
+        drain()
+        assertEquals(3, attempts)
+        assertEquals(Cleanup.IDLE, history.cleanup.value)
+        assertNull(history.status.value)
+        assertTrue(disk.read().single().endsWith("new"))
+    }
+
 }

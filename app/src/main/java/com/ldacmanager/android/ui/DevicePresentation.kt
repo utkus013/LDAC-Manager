@@ -1,6 +1,8 @@
 package com.ldacmanager.android.ui
 
 import com.ldacmanager.android.bluetooth.CodecInfo
+import com.ldacmanager.android.bluetooth.CodecUnavailable
+import java.lang.reflect.InvocationTargetException
 import com.ldacmanager.android.bluetooth.ConnectedDevice
 import com.ldacmanager.android.data.LdacQuality
 
@@ -49,3 +51,23 @@ internal fun qualityNote(current: LdacQuality?, saved: LdacQuality?, pending: Ld
         saved != null && current != saved -> "Saved: ${saved.label} · Configured: ${current.label}"
         else -> null
     }
+
+internal fun codecError(failure: Throwable): String {
+    val cause = if (failure is InvocationTargetException) failure.targetException else failure
+    return when (cause) {
+        is SecurityException -> "Bluetooth access denied. Check Nearby devices access and device association."
+        is CodecUnavailable -> if (cause.observedNonLdac != null) "LDAC is not active."
+            else "Codec information is temporarily unavailable. Try refreshing."
+        is ReflectiveOperationException, is LinkageError, is UnsupportedOperationException ->
+            "Codec information is unavailable on this Android implementation."
+        is IllegalStateException -> when (cause.message) {
+            "Device association required", "Device association missing" -> "Companion association required."
+            "LDAC is not currently active" -> "LDAC is not active."
+            else -> "Could not inspect the audio codec. Try refreshing."
+        }
+        else -> "Could not inspect the audio codec. Try refreshing."
+    }
+}
+
+internal fun ConnectedDevice.canDisableOnly(automatic: Boolean) =
+    associated && automatic && mode != DeviceMode.LDAC
