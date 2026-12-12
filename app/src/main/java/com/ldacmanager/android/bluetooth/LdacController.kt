@@ -17,12 +17,12 @@ object LdacController {
                 BluetoothDevice::class.java
             )
             .invoke(proxy, device)
-            ?: error("Codec status unavailable")
+            ?: throw CodecUnavailable("Codec status unavailable")
 
         return status.javaClass
             .getMethod("getCodecConfig")
             .invoke(status)
-            ?: error("Codec configuration unavailable")
+            ?: throw CodecUnavailable("Codec configuration unavailable")
     }
 
     private fun readInt(

@@ -1,5 +1,8 @@
 package com.ldacmanager.android.service
 
+import com.ldacmanager.android.bluetooth.CodecUnavailable
+import com.ldacmanager.android.bluetooth.ProfileTimeout
+import com.ldacmanager.android.bluetooth.ProfileUnavailable
 import com.ldacmanager.android.data.DevicePreferences
 import com.ldacmanager.android.data.LdacQuality
 import org.junit.Assert.*
@@ -12,7 +15,7 @@ class RestorationCoordinatorTest {
     private var enabled = true
     private var quality = LdacQuality.HIGH
     private var reads = 0
-    private var fail = false
+    private var failure: Exception? = null
     private var afterRead: () -> Unit = {}
 
     private val coordinator = RestorationCoordinator(object : RestorationEnvironment {
@@ -31,7 +34,7 @@ class RestorationCoordinatorTest {
         ) {
             callbacks.add {
                 result(runCatching {
-                    check(!fail)
+                    failure?.let { throw it }
                     action(object : RestorationProfile {
                         override fun readQuality(): LdacQuality {
                             reads++
@@ -159,7 +162,7 @@ class RestorationCoordinatorTest {
     }
 
     @Test fun retryBudgetIsFourAttempts() {
-        fail = true
+        failure = ProfileUnavailable("busy")
         coordinator.schedule("A")
         repeat(4) {
             tick()
@@ -178,5 +181,40 @@ class RestorationCoordinatorTest {
         deliver()
         assertEquals(1, reads)
         assertTrue(timers.isEmpty())
+    }
+
+    @Test fun timeoutExhaustsBudgetAndReleasesAddress() {
+        failure = ProfileTimeout()
+        coordinator.schedule("A")
+        repeat(4) { tick(); deliver() }
+        assertTrue(timers.isEmpty())
+        failure = null
+        coordinator.schedule("A")
+        tick()
+        deliver()
+        assertEquals(listOf("A"), writes)
+    }
+
+    @Test fun negotiationRetriesAndCancellationStopsFurtherAttempts() {
+        failure = CodecUnavailable("negotiating")
+        coordinator.schedule("A")
+        tick()
+        deliver()
+        tick()
+        coordinator.cancel("A")
+        deliver()
+        assertTrue(timers.isEmpty())
+    }
+
+    @Test fun permanentFailuresTerminateImmediately() {
+        for (error in listOf(SecurityException(), NoSuchMethodException(),
+            IllegalAccessException(), IllegalStateException("association missing"),
+            IllegalStateException("disconnected"))) {
+            failure = error
+            coordinator.schedule("A")
+            tick()
+            deliver()
+            assertTrue(timers.isEmpty())
+        }
     }
 }

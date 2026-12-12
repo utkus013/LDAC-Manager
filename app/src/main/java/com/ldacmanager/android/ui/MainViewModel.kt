@@ -36,18 +36,21 @@ class MainViewModel(application: Application) :
     val logs = DiagnosticLogger.entries
     private val restorer = QualityRestorer.get(application)
 
+    private val refreshes = RefreshCoordinator<List<ConnectedDevice>>(::fetchDevices, ::publishDevices)
+    private val manualRequests = mutableMapOf<String, Any>()
     private var receiverRegistered = false
 
     private val audioReceiver = AudioConnectionReceiver(
         onConnected = { address ->
-            refresh()
+            refreshChanged()
             restorer.schedule(address, this) {
-                refresh()
+                refreshChanged()
             }
         },
         onDisconnected = { address ->
+            manualRequests.remove(address)
             restorer.disconnected(address)
-            refresh()
+            refreshChanged()
         }
     )
 
@@ -55,8 +58,12 @@ class MainViewModel(application: Application) :
         refresh()
     }
 
+    fun refresh() = refreshes.request(connection.hasPermission() != _state.value.hasBluetoothPermission)
+
+    fun refreshChanged() = refreshes.request(changed = true)
+
     @SuppressLint("MissingPermission")
-    fun refresh() {
+    private fun fetchDevices(done: (Result<List<ConnectedDevice>>) -> Unit) {
         val permitted = connection.hasPermission()
 
         _state.update {
@@ -67,8 +74,16 @@ class MainViewModel(application: Application) :
             )
         }
 
-        if (!permitted) return
-        registerAudioReceiver()
+        if (!permitted) {
+            done(Result.success(emptyList()))
+            return
+        }
+        try {
+            registerAudioReceiver()
+        } catch (e: Exception) {
+            done(Result.failure(e))
+            return
+        }
 
         connection.withProfile(
             action = { proxy ->
@@ -101,28 +116,23 @@ class MainViewModel(application: Application) :
                     )
                 }
             },
-            onResult = { result ->
-                result.onSuccess { devices ->
-                    _state.update {
-                        it.copy(
-                            devices = devices,
-                            loading = false,
-                            preferences = repository.getDevices()
-                        )
-                    }
-
-                    DiagnosticLogger.log(
-                        "Detected ${devices.size} audio device(s)"
-                    )
-                }
-
-                result.onFailure { error ->
-                    showMessage(
-                        error.message ?: "Bluetooth check failed"
-                    )
-                }
-            }
+            onResult = done
         )
+    }
+
+    private fun publishDevices(result: Result<List<ConnectedDevice>>) {
+        result.onSuccess { devices ->
+            _state.update {
+                it.copy(
+                    devices = devices,
+                    loading = manualRequests.isNotEmpty(),
+                    preferences = repository.getDevices()
+                )
+            }
+            if (_state.value.hasBluetoothPermission) {
+                DiagnosticLogger.log("Detected ${devices.size} audio device(s)")
+            }
+        }.onFailure { showMessage(it.message ?: "Bluetooth check failed") }
     }
 
     @SuppressLint("MissingPermission")
@@ -160,6 +170,7 @@ class MainViewModel(application: Application) :
         quality: LdacQuality
     ) {
         val token = restorer.beginManual(address)
+        manualRequests[address] = token
         _state.update {
             it.copy(loading = true, message = null)
         }
@@ -193,7 +204,13 @@ class MainViewModel(application: Application) :
                 changed
             },
             onResult = { result ->
-                if (!restorer.finishManual(address, token)) return@withProfile
+                if (manualRequests[address] === token) manualRequests.remove(address)
+                if (!restorer.finishManual(address, token)) {
+                    _state.update {
+                        it.copy(loading = refreshes.running || manualRequests.isNotEmpty())
+                    }
+                    return@withProfile
+                }
                 result.onSuccess { changed ->
                     val message = if (changed) {
                         "Requested ${quality.title}"
@@ -202,7 +219,7 @@ class MainViewModel(application: Application) :
                     }
 
                     showMessage(message)
-                    refresh()
+                    refreshChanged()
                 }
 
                 result.onFailure {
@@ -257,7 +274,7 @@ class MainViewModel(application: Application) :
             }
 
             restorer.schedule(address, this) {
-                refresh()
+                refreshChanged()
             }
         } else {
             try {
@@ -301,6 +318,7 @@ class MainViewModel(application: Application) :
     }
 
     override fun onCleared() {
+        refreshes.dispose()
         restorer.detach(this)
 
         if (receiverRegistered) {
@@ -319,7 +337,7 @@ class MainViewModel(application: Application) :
         _state.update {
             it.copy(
                 message = message,
-                loading = false
+                loading = refreshes.running || manualRequests.isNotEmpty()
             )
         }
     }

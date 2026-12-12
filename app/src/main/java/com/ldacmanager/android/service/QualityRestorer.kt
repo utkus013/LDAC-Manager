@@ -5,6 +5,7 @@ import android.content.Context
 import android.os.Handler
 import android.os.Looper
 import com.ldacmanager.android.bluetooth.BluetoothConnectionManager
+import com.ldacmanager.android.bluetooth.CodecUnavailable
 import com.ldacmanager.android.bluetooth.CompanionController
 import com.ldacmanager.android.bluetooth.LdacController
 import com.ldacmanager.android.data.PreferencesRepository
@@ -51,8 +52,10 @@ private class AndroidRestorationEnvironment(context: Context) : RestorationEnvir
                     ?: error("Device disconnected")
 
                 override fun readQuality(): LdacQuality? {
-                    val codec = LdacController.readCodec(proxy, connectedDevice())
-                    check(codec.isLdac) { "Waiting for LDAC negotiation" }
+                    val device = connectedDevice()
+                    check(companion.isAssociated(address)) { "Device association required" }
+                    val codec = LdacController.readCodec(proxy, device)
+                    if (!codec.isLdac) throw CodecUnavailable("Waiting for LDAC negotiation")
                     return codec.quality
                 }
 

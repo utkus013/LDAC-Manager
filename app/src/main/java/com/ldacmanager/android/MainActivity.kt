@@ -31,7 +31,7 @@ class MainActivity : ComponentActivity() {
         ) { result ->
             if (result.resultCode == RESULT_OK) {
                 viewModel.showMessage("Device associated")
-                viewModel.refresh()
+                viewModel.refreshChanged()
             } else {
                 viewModel.showMessage("Association cancelled")
             }

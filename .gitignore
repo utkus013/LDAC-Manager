@@ -13,3 +13,22 @@
 .externalNativeBuild
 .cxx
 local.properties
+
+# Local tooling, generated artifacts and secrets
+.idea/
+.kotlin/
+build/
+*.apk
+*.aab
+*.jks
+*.keystore
+*.p12
+*.pfx
+*.pem
+*.key
+.env*
+*secrets*.properties
+*signing*.properties
+keystore.properties
+key.properties
+google-services.json

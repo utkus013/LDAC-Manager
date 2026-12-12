@@ -7,10 +7,14 @@ import android.bluetooth.BluetoothManager
 import android.bluetooth.BluetoothProfile
 import android.content.Context
 import android.content.pm.PackageManager
+import android.os.Handler
+import android.os.Looper
 
 class BluetoothConnectionManager(context: Context) {
 
     private val context = context.applicationContext
+
+    private val handler = Handler(Looper.getMainLooper())
 
     private val adapter
         get() = context.getSystemService(
@@ -28,71 +32,34 @@ class BluetoothConnectionManager(context: Context) {
         action: (BluetoothProfile) -> T,
         onResult: (Result<T>) -> Unit
     ) {
-        if (!hasPermission()) {
-            onResult(
-                Result.failure(
-                    SecurityException("Bluetooth permission required")
-                )
-            )
+        val bluetoothAdapter = try {
+            if (!hasPermission()) throw SecurityException("Bluetooth permission required")
+            adapter?.takeIf { it.isEnabled } ?: throw IllegalStateException("Bluetooth unavailable")
+        } catch (e: Exception) {
+            onResult(Result.failure(e))
             return
         }
 
-        val bluetoothAdapter = adapter
-
-        if (bluetoothAdapter == null ||
-            !bluetoothAdapter.isEnabled
-        ) {
-            onResult(
-                Result.failure(
-                    IllegalStateException("Bluetooth unavailable")
-                )
-            )
-            return
-        }
-
-        try {
-            val started = bluetoothAdapter.getProfileProxy(
+        val request = ProfileAcquisition(
+            action,
+            { bluetoothAdapter.closeProfileProxy(BluetoothProfile.A2DP, it) },
+            onResult
+        )
+        request.start(delay = { ms, task ->
+            val timer = Runnable { task() }
+            handler.postDelayed(timer, ms)
+            return@start { handler.removeCallbacks(timer) }
+        }) {
+            bluetoothAdapter.getProfileProxy(
                 context,
                 object : BluetoothProfile.ServiceListener {
+                    override fun onServiceConnected(profile: Int, proxy: BluetoothProfile) =
+                        request.connected(proxy)
 
-                    override fun onServiceConnected(
-                        profile: Int,
-                        proxy: BluetoothProfile
-                    ) {
-                        val result = try {
-                            Result.success(action(proxy))
-                        } catch (e: Exception) {
-                            Result.failure(e.cause ?: e)
-                        } finally {
-                            bluetoothAdapter.closeProfileProxy(
-                                profile,
-                                proxy
-                            )
-                        }
-
-                        onResult(result)
-                    }
-
-                    override fun onServiceDisconnected(
-                        profile: Int
-                    ) {
-                        // Do not overwrite completed results.
-                    }
+                    override fun onServiceDisconnected(profile: Int) = request.disconnected()
                 },
                 BluetoothProfile.A2DP
             )
-
-            if (!started) {
-                onResult(
-                    Result.failure(
-                        IllegalStateException(
-                            "Could not access A2DP profile"
-                        )
-                    )
-                )
-            }
-        } catch (e: Exception) {
-            onResult(Result.failure(e.cause ?: e))
         }
     }
 

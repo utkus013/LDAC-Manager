@@ -1,5 +1,8 @@
 package com.ldacmanager.android.service
 
+import com.ldacmanager.android.bluetooth.CodecUnavailable
+import com.ldacmanager.android.bluetooth.ProfileTimeout
+import com.ldacmanager.android.bluetooth.ProfileUnavailable
 import com.ldacmanager.android.data.DevicePreferences
 import com.ldacmanager.android.data.LdacQuality
 
@@ -108,7 +111,10 @@ internal class RestorationCoordinator(private val env: RestorationEnvironment) {
                 }
                 else -> {
                     env.log("Restoration attempt ${attempt + 1}: ${result.exceptionOrNull()?.message}")
-                    if (attempt < 3) {
+                    val failure = result.exceptionOrNull()
+                    val retryable = failure is CodecUnavailable ||
+                        failure is ProfileUnavailable || failure is ProfileTimeout
+                    if (retryable && attempt < 3) {
                         op.cancelDelay = env.delay(2000) { acquire(op, attempt + 1) }
                     } else {
                         env.log("Automatic restoration failed")
