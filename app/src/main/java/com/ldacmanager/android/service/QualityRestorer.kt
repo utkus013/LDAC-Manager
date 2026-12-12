@@ -27,7 +27,7 @@ internal class QualityRestorer private constructor(context: Context) {
 
     private val env = AndroidRestorationEnvironment(context, ::audioAbsent)
     val coordinator = RestorationCoordinator(
-        env, android.os.SystemClock::elapsedRealtimeNanos, DiagnosticLogger::device
+        env, android.os.SystemClock::elapsedRealtimeNanos, RestorationPolicy.buildPolicy, DiagnosticLogger::device
     ).also(env::observePermissionLoss)
     val presence = PresenceEvents(context, coordinator)
 
@@ -78,6 +78,7 @@ private class AndroidRestorationEnvironment(
     @SuppressLint("MissingPermission")
     override fun withProfile(
         address: String,
+        early: Boolean,
         action: (RestorationProfile) -> Boolean,
         result: (Result<Boolean>) -> Unit
     ) {
@@ -87,6 +88,7 @@ private class AndroidRestorationEnvironment(
                 private fun connectedDevice() = proxy.connectedDevices
                     .firstOrNull { it.address == address }
                     ?: run {
+                        if (early) throw EarlyAudioAbsent()
                         audioAbsent(address)
                         error("Device disconnected")
                     }

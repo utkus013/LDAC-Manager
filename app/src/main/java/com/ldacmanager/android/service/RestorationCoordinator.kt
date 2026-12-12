@@ -18,6 +18,7 @@ internal interface RestorationEnvironment {
     fun delay(ms: Long, task: () -> Unit): () -> Unit
     fun withProfile(
         address: String,
+        early: Boolean,
         action: (RestorationProfile) -> Boolean,
         result: (Result<Boolean>) -> Unit
     )
@@ -29,6 +30,7 @@ internal interface RestorationEnvironment {
 internal class RestorationCoordinator(
     private val env: RestorationEnvironment,
     private val now: () -> Long = System::nanoTime,
+    val policy: RestorationPolicy = RestorationPolicy.BASELINE,
     private val report: (String, String) -> Unit = { _, _ -> }
 ) {
     private companion object {
@@ -38,8 +40,10 @@ internal class RestorationCoordinator(
     private class Operation(
         val address: String,
         val quality: LdacQuality,
+        val ticket: ReadinessTicket,
         val timing: RestorationTiming
     ) {
+        var promoted = false
         var attempts = 0
         var recovering = false
         var acquisition: Any? = null
@@ -50,8 +54,36 @@ internal class RestorationCoordinator(
     private val active = mutableMapOf<String, Operation>()
     private val manual = mutableMapOf<String, Any>()
 
-    fun observeUi(address: String, start: Long, read: Long, type: Int) {
-        active[address]?.timing?.observe(start, read, type)
+    fun pendingTickets(generation: (String) -> Arrival?): Map<String, ReadinessTicket> {
+        if (policy == RestorationPolicy.BASELINE) return emptyMap()
+        return active.filter { (address, op) ->
+            op.attempts == 0 && op.ticket.connection.source != Origin.APP &&
+                op.ticket.connection === generation(address)
+        }.mapValues { it.value.ticket }
+    }
+
+    // Called only for a published refresh. Neither a timestamp nor an address
+    // alone can authorize promotion. The profile is always acquired afresh.
+    fun observeUi(
+        address: String, start: Long, read: Long, type: Int,
+        ticket: ReadinessTicket? = null, generation: Arrival? = null
+    ) {
+        val op = active[address] ?: return
+        if (policy == RestorationPolicy.BASELINE) {
+            op.timing.observe(start, read, type)
+            return
+        }
+        if (ticket !== op.ticket || generation !== op.ticket.connection ||
+            op.ticket.connection.source == Origin.APP || op.attempts != 0 ||
+            op.promoted || address in manual) return
+        val time = now()
+        if (start <= op.timing.created || read < start || read > time) return
+        op.timing.observe(start, read, type)
+        if (!policy.eligible(op.timing.created, start, read, time, type) || !current(op)) return
+        op.promoted = true
+        op.cancelDelay?.invoke()
+        op.timing.accelerated = now()
+        acquire(op)
     }
 
     fun schedule(address: String, owner: Any? = null, onComplete: () -> Unit = {}) =
@@ -63,8 +95,14 @@ internal class RestorationCoordinator(
         val pref = env.preference(address)?.takeIf { it.automatic } ?: return
         val op = active.getOrPut(address) {
             env.logDevice(address, "Scheduling restoration")
-            Operation(address, pref.quality, RestorationTiming(arrival, normalized, now)).also { operation ->
-                operation.cancelDelay = env.delay(2000) { acquire(operation) }
+            Operation(
+                address, pref.quality, ReadinessTicket(arrival),
+                RestorationTiming(arrival, normalized, now, policy)
+            ).also { operation ->
+                operation.cancelDelay = env.delay(RestorationPolicy.INITIAL_MS) {
+                    if (active[address] === operation && !operation.promoted && operation.attempts == 0)
+                        acquire(operation)
+                }
             }
         }
         if (owner != null) op.listeners[owner] = onComplete
@@ -127,7 +165,8 @@ internal class RestorationCoordinator(
         op.acquisition = request
         fun valid() = op.acquisition === request && current(op)
         op.timing.begin(verify, op.recovering)
-        env.withProfile(op.address, action = { profile ->
+        val early = op.promoted && op.attempts == 1 && !verify
+        env.withProfile(op.address, early, action = { profile ->
             if (!valid()) return@withProfile false
             op.timing.acquired()
             val quality = profile.readQuality(op.timing::connected)
@@ -144,16 +183,26 @@ internal class RestorationCoordinator(
                 result.isSuccess -> {
                     env.logDevice(op.address, if (result.getOrThrow()) "Requested ${op.quality.title}"
                         else "Preferred quality already active")
-                    op.cancelDelay = env.delay(1500) { acquire(op, verify = true) }
+                    val time = now()
+                    val delay = policy.verificationMs(early, time - op.timing.created)
+                    op.timing.deadline(time + delay * RestorationPolicy.NS_PER_MS)
+                    op.cancelDelay = env.delay(delay) { acquire(op, verify = true) }
                 }
                 else -> {
                     val failure = result.exceptionOrNull()
-                    val reason = DiagnosticText.failure(failure)
+                    // The protected controller re-reads the codec immediately before
+                    // applying. Its explicit LDAC guard can fail after a good preflight.
+                    val lostAudio = early && failure is EarlyAudioAbsent
+                    val lostCodec = early && (failure is CodecUnavailable ||
+                        (failure is IllegalStateException && failure.message == "LDAC is not currently active"))
+                    if (lostAudio || lostCodec) op.timing.loss = if (lostAudio) "audio" else "codec"
+                    val reason = if (lostAudio) "A2DP temporarily absent" else DiagnosticText.failure(failure)
                     env.logDevice(op.address, "Restoration attempt ${op.attempts}: $reason")
-                    val retryable = failure is CodecUnavailable ||
+                    val retryable = lostAudio || lostCodec || failure is CodecUnavailable ||
                         failure is ProfileUnavailable || failure is ProfileTimeout
                     if (!op.recovering && retryable && op.attempts < MAX_ATTEMPTS) {
-                        op.cancelDelay = env.delay(2000) { acquire(op) }
+                        val delay = policy.retryMs(op.promoted, op.attempts, now() - op.timing.created)
+                        op.cancelDelay = env.delay(delay) { acquire(op) }
                     } else {
                         val terminal = when {
                             op.recovering -> "Verification recovery failed: $reason"
@@ -197,7 +246,15 @@ internal class RestorationCoordinator(
     }
 
     private fun record(op: Operation, outcome: String) {
-        runCatching { report(op.address, op.timing.summary(op.attempts, outcome)) }
+        runCatching {
+            val summary = op.timing.summary(op.attempts, outcome)
+            val detail = op.timing.detail()
+            if (summary.length + detail.length + 1 <= 236) report(op.address, "$summary $detail")
+            else {
+                report(op.address, summary)
+                report(op.address, "Timing ms $detail")
+            }
+        }
     }
 
     private fun complete(op: Operation, outcome: String) {

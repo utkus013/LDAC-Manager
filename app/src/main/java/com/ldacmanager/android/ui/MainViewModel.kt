@@ -18,6 +18,8 @@ import android.os.Build
 import android.os.SystemClock
 import com.ldacmanager.android.service.AudioConnectionReceiver
 import com.ldacmanager.android.service.QualityRestorer
+import com.ldacmanager.android.service.ReadinessTicket
+import com.ldacmanager.android.service.RestorationPolicy
 import com.ldacmanager.android.service.ObservationSettings
 
 class MainViewModel(application: Application) :
@@ -43,7 +45,8 @@ class MainViewModel(application: Application) :
     private class Snapshot(
         val devices: List<ConnectedDevice>,
         val started: Long,
-        val reads: Map<String, Long>
+        val reads: Map<String, Long>,
+        val tickets: Map<String, ReadinessTicket>
     )
 
     private val refreshes = RefreshCoordinator<Snapshot>(::fetchDevices, ::publishDevices)
@@ -72,8 +75,10 @@ class MainViewModel(application: Application) :
     private val audioReceiver = AudioConnectionReceiver(
         permitted = ::checkPermission,
         onConnected = { address, delivered ->
-            refreshChanged()
+            // Assisted snapshots need a connection identity before fetch starts.
+            if (restorer.policy == RestorationPolicy.BASELINE) refreshChanged()
             presence.adapter.audio(address, true, delivered)
+            if (restorer.policy == RestorationPolicy.READINESS_ASSISTED) refreshChanged()
         },
         onDisconnected = { address ->
             manualRequests.remove(address)
@@ -121,6 +126,7 @@ class MainViewModel(application: Application) :
     @SuppressLint("MissingPermission")
     private fun fetchDevices(done: (Result<Snapshot>) -> Unit) {
         val started = SystemClock.elapsedRealtimeNanos()
+        val tickets = restorer.pendingTickets(presence.adapter::generation)
         val reads = mutableMapOf<String, Long>()
         val token = session.current() ?: return
         if (!_state.value.hasBluetoothPermission) {
@@ -181,7 +187,7 @@ class MainViewModel(application: Application) :
                     )
                 }
             },
-            onResult = { if (session.valid(token)) done(it.map { devices -> Snapshot(devices, started, reads) }) }
+            onResult = { if (session.valid(token)) done(it.map { devices -> Snapshot(devices, started, reads, tickets) }) }
         )
     }
 
@@ -193,7 +199,10 @@ class MainViewModel(application: Application) :
                 // Only published refreshes survive coalescing and generation invalidation.
                 val read = snapshot.reads[device.address]
                 if (read != null && device.codec != null) {
-                    restorer.observeUi(device.address, snapshot.started, read, device.codec.type)
+                    restorer.observeUi(
+                        device.address, snapshot.started, read, device.codec.type,
+                        snapshot.tickets[device.address], presence.adapter.generation(device.address)
+                    )
                 }
                 val saved = repository.getDevice(device.address) ?: continue
                 if (!saved.automatic) continue

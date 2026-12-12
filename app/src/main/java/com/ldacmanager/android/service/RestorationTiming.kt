@@ -11,9 +11,16 @@ internal class Arrival(val source: Origin, val time: Long)
 internal class RestorationTiming(
     private val arrival: Arrival,
     private val normalized: Long,
-    private val now: () -> Long
+    private val now: () -> Long,
+    private val policy: RestorationPolicy = RestorationPolicy.BASELINE
 ) {
-    private val created = now()
+    val created = now()
+    var accelerated: Long? = null
+    var loss: String? = null
+    private var firstDue: Long? = null
+    private var recoveryDue: Long? = null
+    private var noOp: String? = null
+    private var firstCheck: Long? = null
     private var firstAttempt: Long? = null
     private val laterAttempts = mutableListOf<Long>()
     private var profileStart = 0L
@@ -29,6 +36,10 @@ internal class RestorationTiming(
     private var recoveries = 0
     private var writes = 0
     private var noops = 0
+
+    fun deadline(time: Long) {
+        if (firstDue == null) firstDue = time else recoveryDue = time
+    }
 
     fun observe(start: Long, read: Long, type: Int) {
         // A refresh already in flight at delivery cannot describe this generation.
@@ -64,11 +75,13 @@ internal class RestorationTiming(
     fun apply(call: () -> Boolean): Boolean {
         val start = now()
         val wrote = call()
+        val finish = now()
+        if (noOp == null && !wrote) noOp = "${offset(start)}-${offset(finish)}"
         if (wrote) {
             writes++
             if (request == null) {
                 request = start
-                returned = now()
+                returned = finish
                 // A recovery may be the first real write after an initial no-op.
                 verify = null
                 result = null
@@ -77,7 +90,10 @@ internal class RestorationTiming(
         return wrote
     }
 
-    fun checked() { result = now() }
+    fun checked() {
+        result = now()
+        if (firstCheck == null) firstCheck = result
+    }
 
     private fun ms(nanos: Long): String {
         val value = nanos / 1_000_000
@@ -88,6 +104,20 @@ internal class RestorationTiming(
         }
     }
     private fun offset(time: Long?) = time?.let { ms(it - arrival.time) } ?: "-"
+
+    fun detail(): String = buildString {
+        append(when {
+            policy == RestorationPolicy.BASELINE -> "base"
+            accelerated != null -> "fast@${offset(accelerated)}"
+            firstAttempt != null -> "fallback"
+            else -> "pending"
+        })
+        firstDue?.let { append(" due=${offset(it)}") }
+        recoveryDue?.let { append("/${offset(it)}") }
+        loss?.let { append(" loss=$it") }
+        if (recoveries > 0) firstCheck?.let { append(" firstV=${offset(it)}") }
+        noOp?.let { append(" noop=$it") }
+    }
 
     fun summary(attempts: Int, outcome: String): String {
         val end = now()

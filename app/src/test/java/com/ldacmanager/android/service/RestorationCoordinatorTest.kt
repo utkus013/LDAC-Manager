@@ -42,6 +42,7 @@ class RestorationCoordinatorTest {
 
         override fun withProfile(
             address: String,
+            early: Boolean,
             action: (RestorationProfile) -> Boolean,
             result: (Result<Boolean>) -> Unit
         ) {

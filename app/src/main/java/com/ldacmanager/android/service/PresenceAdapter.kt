@@ -21,7 +21,12 @@ internal class PresenceAdapter(
     private val log: (String) -> Unit,
     private val denied: () -> Unit = {}
 ) {
-    private val connected = mutableSetOf<String>()
+    private val connected = mutableMapOf<String, Arrival>()
+
+    // An unresolved disappearance cannot establish a fresh audio generation.
+    fun generation(address: String): Arrival? =
+        if (address in pending) null else connected[address]
+
     private class Probe(val appeared: Boolean, val arrival: Arrival)
     private val pending = mutableMapOf<String, Probe>()
     private val identities = mutableMapOf<Int, String>()
@@ -62,8 +67,10 @@ internal class PresenceAdapter(
         if (!up) {
             connected.remove(address)
             disconnect(address)
-        } else if (enabled(address) && connected.add(address)) {
-            schedule(address, earlier?.takeIf { it.appeared }?.arrival ?: arrival)
+        } else if (enabled(address) && address !in connected) {
+            val generation = earlier?.takeIf { it.appeared }?.arrival ?: arrival
+            connected[address] = generation
+            schedule(address, generation)
         }
     }
 
