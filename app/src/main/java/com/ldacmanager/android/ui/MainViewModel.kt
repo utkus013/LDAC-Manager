@@ -16,6 +16,7 @@ import android.content.IntentFilter
 import android.os.Build
 import com.ldacmanager.android.service.AudioConnectionReceiver
 import com.ldacmanager.android.service.QualityRestorer
+import com.ldacmanager.android.service.ObservationSettings
 
 class MainViewModel(application: Application) :
     AndroidViewModel(application) {
@@ -40,7 +41,19 @@ class MainViewModel(application: Application) :
     private val manualRequests = mutableMapOf<String, Any>()
     private var receiverRegistered = false
 
+    private val session = connection.session
+    private val removePermissionListener = session.onLoss(::permissionLost)
+    private val observation = ObservationSettings(
+        session, companion::isAssociated, companion::startObserving, companion::stopObserving,
+        { preference, cleanup ->
+            repository.saveDevice(preference, cleanup)
+            _state.update { it.copy(preferences = repository.getDevices()) }
+        },
+        restorer::cancel, ::showMessage, DiagnosticLogger::log
+    )
+
     private val audioReceiver = AudioConnectionReceiver(
+        permitted = ::checkPermission,
         onConnected = { address ->
             refreshChanged()
             restorer.schedule(address, this) {
@@ -58,26 +71,60 @@ class MainViewModel(application: Application) :
         refresh()
     }
 
-    fun refresh() = refreshes.request(connection.hasPermission() != _state.value.hasBluetoothPermission)
+    fun permissionResult(granted: Boolean) {
+        if (!granted) {
+            session.revoke()
+            if (!repository.permissionRecoveryPending || _state.value.hasBluetoothPermission) permissionLost()
+            showMessage("Nearby devices access denied. Bluetooth controls are paused.")
+        } else refresh()
+    }
 
-    fun refreshChanged() = refreshes.request(changed = true)
+    private fun permissionLost() {
+        repository.permissionRecoveryPending = true
+        refreshes.invalidate()
+        manualRequests.clear()
+        unregisterAudioReceiver()
+        if (_state.value.hasBluetoothPermission) DiagnosticLogger.log("Bluetooth access lost")
+        _state.value = AppState(preferences = repository.getDevices())
+    }
+
+    fun checkPermission(): Boolean {
+        if (connection.hasPermission()) return true
+        if (!repository.permissionRecoveryPending || _state.value.hasBluetoothPermission) permissionLost()
+        return false
+    }
+
+    fun refresh() {
+        if (checkPermission()) refreshes.request()
+    }
+
+    fun refreshChanged() {
+        if (checkPermission()) refreshes.request(changed = true)
+    }
 
     @SuppressLint("MissingPermission")
     private fun fetchDevices(done: (Result<List<ConnectedDevice>>) -> Unit) {
-        val permitted = connection.hasPermission()
+        val token = session.current() ?: return
+        val recovering = repository.permissionRecoveryPending
+        if (!_state.value.hasBluetoothPermission) {
+            for (saved in repository.getDevices()) {
+                if (!session.valid(token)) return
+                if (saved.automatic && recovering) observation.set(saved, true)
+                else if (!saved.automatic && repository.needsCleanup(saved.address)) {
+                    observation.set(saved, false)
+                }
+            }
+        }
+        if (!session.valid(token)) return
 
         _state.update {
             it.copy(
-                hasBluetoothPermission = permitted,
+                hasBluetoothPermission = true,
                 preferences = repository.getDevices(),
-                loading = permitted
+                loading = true
             )
         }
 
-        if (!permitted) {
-            done(Result.success(emptyList()))
-            return
-        }
         try {
             registerAudioReceiver()
         } catch (e: Exception) {
@@ -87,6 +134,7 @@ class MainViewModel(application: Application) :
 
         connection.withProfile(
             action = { proxy ->
+                if (!session.valid(token)) return@withProfile emptyList<ConnectedDevice>()
                 proxy.connectedDevices.map { device ->
 
                     val address = device.address
@@ -116,12 +164,26 @@ class MainViewModel(application: Application) :
                     )
                 }
             },
-            onResult = done
+            onResult = { if (session.valid(token)) done(it) }
         )
     }
 
     private fun publishDevices(result: Result<List<ConnectedDevice>>) {
         result.onSuccess { devices ->
+            val recovering = repository.permissionRecoveryPending
+            for (device in devices) {
+                if (!checkPermission()) return
+                val saved = repository.getDevice(device.address) ?: continue
+                if (!saved.automatic) continue
+                if (!device.associated) {
+                    observation.set(saved, false)
+                    showMessage("Automatic restoration is off. Associate ${device.name} again.")
+                } else if (recovering) {
+                    restorer.schedule(device.address, this) { refreshChanged() }
+                }
+            }
+            if (!checkPermission()) return
+            repository.permissionRecoveryPending = false
             _state.update {
                 it.copy(
                     devices = devices,
@@ -140,7 +202,9 @@ class MainViewModel(application: Application) :
         address: String,
         onChooser: (IntentSender) -> Unit
     ) {
+        val permission = session.current() ?: return
         connection.getConnectedDevices { result ->
+            if (!session.valid(permission)) return@getConnectedDevices
             result.onSuccess { devices ->
                 val device = devices.firstOrNull {
                     it.address == address
@@ -153,8 +217,8 @@ class MainViewModel(application: Application) :
 
                 companion.associate(
                     device = device,
-                    onChooser = onChooser,
-                    onError = { showMessage(it) }
+                    onChooser = { if (session.valid(permission)) onChooser(it) },
+                    onError = { if (session.valid(permission)) showMessage(it) }
                 )
             }
 
@@ -169,6 +233,7 @@ class MainViewModel(application: Application) :
         address: String,
         quality: LdacQuality
     ) {
+        val permission = session.current() ?: return
         val token = restorer.beginManual(address)
         manualRequests[address] = token
         _state.update {
@@ -186,6 +251,7 @@ class MainViewModel(application: Application) :
                     "Device association required"
                 }
 
+                if (!session.valid(permission)) return@withProfile false
                 val changed = LdacController.applyQuality(
                     proxy, device, quality
                 )
@@ -204,6 +270,7 @@ class MainViewModel(application: Application) :
                 changed
             },
             onResult = { result ->
+                if (!session.valid(permission)) return@withProfile
                 if (manualRequests[address] === token) manualRequests.remove(address)
                 if (!restorer.finishManual(address, token)) {
                     _state.update {
@@ -235,59 +302,15 @@ class MainViewModel(application: Application) :
         address: String,
         enabled: Boolean
     ) {
-        if (!enabled) restorer.cancel(address)
-        val device = _state.value.devices.firstOrNull {
-            it.address == address
+        if (enabled && !checkPermission()) return
+        val device = _state.value.devices.firstOrNull { it.address == address }
+        val saved = repository.getDevice(address)
+        if (enabled && device == null) return
+        val previous = saved ?: device?.let {
+            DevicePreferences(address, it.name, it.codec?.quality ?: LdacQuality.HIGH)
         } ?: return
-
-        val previous = repository.getDevice(address)
-            ?: DevicePreferences(
-                address = address,
-                name = device.name,
-                quality = device.codec?.quality
-                    ?: LdacQuality.HIGH
-            )
-
-        repository.saveDevice(
-            previous.copy(automatic = enabled)
-        )
-
-        _state.update {
-            it.copy(preferences = repository.getDevices())
-        }
-
-        DiagnosticLogger.log(
-            "Automatic restoration preference: $enabled"
-        )
-
-        if (enabled) {
-            try {
-                companion.startObserving(address)
-
-                DiagnosticLogger.log(
-                    "Background device observation enabled"
-                )
-            } catch (e: Exception) {
-                showMessage(
-                    "Background observation failed: ${e.message}"
-                )
-            }
-
-            restorer.schedule(address, this) {
-                refreshChanged()
-            }
-        } else {
-            try {
-                companion.stopObserving(address)
-
-                DiagnosticLogger.log(
-                    "Background device observation disabled"
-                )
-            } catch (e: Exception) {
-                DiagnosticLogger.log(
-                    "Could not stop observation: ${e.message}"
-                )
-            }
+        observation.set(previous, enabled) {
+            restorer.schedule(address, this) { refreshChanged() }
         }
     }
 
@@ -318,17 +341,20 @@ class MainViewModel(application: Application) :
     }
 
     override fun onCleared() {
+        removePermissionListener()
         refreshes.dispose()
         restorer.detach(this)
+        unregisterAudioReceiver()
+        super.onCleared()
+    }
 
+    private fun unregisterAudioReceiver() {
         if (receiverRegistered) {
             getApplication<Application>()
                 .unregisterReceiver(audioReceiver)
 
             receiverRegistered = false
         }
-
-        super.onCleared()
     }
 
     fun showMessage(message: String) {

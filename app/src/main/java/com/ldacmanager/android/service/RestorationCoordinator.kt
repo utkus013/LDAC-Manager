@@ -12,6 +12,7 @@ internal interface RestorationProfile {
 }
 
 internal interface RestorationEnvironment {
+    fun permitted(): Boolean
     fun preference(address: String): DevicePreferences?
     fun delay(ms: Long, task: () -> Unit): () -> Unit
     fun withProfile(
@@ -34,7 +35,7 @@ internal class RestorationCoordinator(private val env: RestorationEnvironment) {
     private val manual = mutableMapOf<String, Any>()
 
     fun schedule(address: String, owner: Any? = null, onComplete: () -> Unit = {}) {
-        if (address in manual) return
+        if (!env.permitted() || address in manual) return
         val pref = env.preference(address)?.takeIf { it.automatic } ?: return
         val op = active.getOrPut(address) {
             env.log("Scheduling restoration for ${pref.name}")
@@ -56,6 +57,11 @@ internal class RestorationCoordinator(private val env: RestorationEnvironment) {
         }
     }
 
+    fun permissionLost() {
+        active.keys.toList().forEach(::cancel)
+        manual.clear()
+    }
+
     fun disconnected(address: String) {
         cancel(address)
         manual.remove(address)
@@ -75,6 +81,10 @@ internal class RestorationCoordinator(private val env: RestorationEnvironment) {
     }
 
     private fun current(op: Operation): Boolean {
+        if (!env.permitted()) {
+            permissionLost()
+            return false
+        }
         if (active[op.address] !== op) return false
         val pref = env.preference(op.address)
         if (pref?.automatic == true && pref.quality == op.quality) return true

@@ -45,4 +45,23 @@ class RefreshCoordinatorTest {
         assertTrue(results.isEmpty())
         assertFalse(refresh.running)
     }
+
+    @Test fun permissionLossDropsPendingRefreshAndRegrantStartsFresh() {
+        var granted = true
+        val session = com.ldacmanager.android.bluetooth.PermissionSession { granted }
+        session.onLoss(refresh::invalidate)
+        val old = checkNotNull(session.current())
+        refresh.request()
+        refresh.request(true)
+        granted = false
+        assertNull(session.current())
+        assertFalse(refresh.running)
+        granted = true
+        assertFalse(session.valid(old))
+        refresh.request()
+        callbacks[0](Result.success(1))
+        assertTrue(results.isEmpty())
+        callbacks[1](Result.success(2))
+        assertEquals(2, results.single().getOrThrow())
+    }
 }

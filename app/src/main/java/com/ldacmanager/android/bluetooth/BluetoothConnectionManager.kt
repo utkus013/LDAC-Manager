@@ -21,29 +21,46 @@ class BluetoothConnectionManager(context: Context) {
             BluetoothManager::class.java
         )?.adapter
 
-    fun hasPermission(): Boolean {
-        return context.checkSelfPermission(
-            Manifest.permission.BLUETOOTH_CONNECT
-        ) == PackageManager.PERMISSION_GRANTED
+    private companion object {
+        var sharedSession: PermissionSession? = null
     }
+
+    internal val session = sharedSession ?: this.context.let { app ->
+        PermissionSession {
+            app.checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) ==
+                PackageManager.PERMISSION_GRANTED
+        }.also { sharedSession = it }
+    }
+
+    fun hasPermission() = session.current() != null
 
     @SuppressLint("MissingPermission")
     fun <T> withProfile(
         action: (BluetoothProfile) -> T,
         onResult: (Result<T>) -> Unit
     ) {
+        val token = session.current()
+        if (token == null) {
+            onResult(Result.failure(SecurityException("Bluetooth permission required")))
+            return
+        }
         val bluetoothAdapter = try {
-            if (!hasPermission()) throw SecurityException("Bluetooth permission required")
             adapter?.takeIf { it.isEnabled } ?: throw IllegalStateException("Bluetooth unavailable")
         } catch (e: Exception) {
             onResult(Result.failure(e))
             return
         }
 
-        val request = ProfileAcquisition(
-            action,
+        val request = ProfileAcquisition<BluetoothProfile, T>(
+            { proxy ->
+                if (!session.valid(token)) throw SecurityException("Bluetooth permission changed")
+                action(proxy)
+            },
             { bluetoothAdapter.closeProfileProxy(BluetoothProfile.A2DP, it) },
-            onResult
+            { result ->
+                if (session.valid(token)) onResult(result)
+                else onResult(Result.failure(SecurityException("Bluetooth permission changed")))
+            }
         )
         request.start(delay = { ms, task ->
             val timer = Runnable { task() }

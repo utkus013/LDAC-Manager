@@ -33,6 +33,10 @@ internal class RefreshCoordinator<T>(
 
     fun dispose() {
         disposed = true
+        invalidate()
+    }
+
+    fun invalidate() {
         pending = false
         active = null
     }

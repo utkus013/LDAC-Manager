@@ -11,7 +11,13 @@ class PreferencesRepository(context: Context) {
             Context.MODE_PRIVATE
         )
 
-    fun saveDevice(device: DevicePreferences) {
+    var permissionRecoveryPending: Boolean
+        get() = prefs.getBoolean("permission_recovery", false)
+        set(value) { prefs.edit().putBoolean("permission_recovery", value).apply() }
+
+    fun needsCleanup(address: String) = prefs.getBoolean("${address}_cleanup", false)
+
+    fun saveDevice(device: DevicePreferences, cleanup: Boolean = needsCleanup(device.address)) {
         val address = device.address
 
         val addresses = prefs
@@ -26,6 +32,7 @@ class PreferencesRepository(context: Context) {
             .putString("${address}_name", device.name)
             .putString("${address}_quality", device.quality.name)
             .putBoolean("${address}_automatic", device.automatic)
+            .putBoolean("${address}_cleanup", cleanup)
             .apply()
     }
 
@@ -74,6 +81,7 @@ class PreferencesRepository(context: Context) {
             .remove("${address}_name")
             .remove("${address}_quality")
             .remove("${address}_automatic")
+            .remove("${address}_cleanup")
             .apply()
     }
 

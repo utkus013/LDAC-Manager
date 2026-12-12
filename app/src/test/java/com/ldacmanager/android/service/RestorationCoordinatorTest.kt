@@ -12,6 +12,7 @@ class RestorationCoordinatorTest {
     private val timers = mutableListOf<Pair<Long, () -> Unit>>()
     private val callbacks = mutableListOf<() -> Unit>()
     private val writes = mutableListOf<String>()
+    private var permitted = true
     private var enabled = true
     private var quality = LdacQuality.HIGH
     private var reads = 0
@@ -19,6 +20,7 @@ class RestorationCoordinatorTest {
     private var afterRead: () -> Unit = {}
 
     private val coordinator = RestorationCoordinator(object : RestorationEnvironment {
+        override fun permitted() = permitted
         override fun preference(address: String) = DevicePreferences(address, address, quality, enabled)
         override fun log(message: String) = Unit
         override fun delay(ms: Long, task: () -> Unit): () -> Unit {
@@ -216,5 +218,42 @@ class RestorationCoordinatorTest {
             deliver()
             assertTrue(timers.isEmpty())
         }
+    }
+
+    @Test fun disabledDeviceIgnoresResidualPresenceAndLateProfile() {
+        coordinator.schedule("A")
+        tick()
+        coordinator.cancel("A")
+        enabled = false
+        coordinator.schedule("A")
+        deliver()
+        assertEquals(0, reads)
+        assertTrue(timers.isEmpty() && writes.isEmpty())
+    }
+
+    @Test fun permissionLossInvalidatesManualAndAutomaticAcrossRegrant() {
+        coordinator.schedule("A")
+        tick()
+        val token = coordinator.beginManual("B")
+        permitted = false
+        coordinator.permissionLost()
+        coordinator.schedule("A")
+        assertTrue(timers.isEmpty())
+        permitted = true
+        deliver()
+        assertTrue(writes.isEmpty())
+        assertFalse(coordinator.isManualCurrent("B", token))
+        coordinator.schedule("A")
+        tick()
+        deliver()
+        assertEquals(listOf("A"), writes)
+    }
+
+    @Test fun permissionLossDuringReadPreventsWriteAndRetry() {
+        afterRead = { permitted = false }
+        coordinator.schedule("A")
+        tick()
+        deliver()
+        assertTrue(timers.isEmpty() && writes.isEmpty())
     }
 }

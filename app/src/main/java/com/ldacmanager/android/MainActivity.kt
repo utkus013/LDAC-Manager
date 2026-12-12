@@ -1,7 +1,10 @@
 package com.ldacmanager.android
 
 import android.Manifest
+import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
+import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -21,14 +24,15 @@ class MainActivity : ComponentActivity() {
     private val permissionLauncher =
         registerForActivityResult(
             ActivityResultContracts.RequestPermission()
-        ) {
-            viewModel.refresh()
+        ) { granted ->
+            viewModel.permissionResult(granted)
         }
 
     private val associationLauncher =
         registerForActivityResult(
             ActivityResultContracts.StartIntentSenderForResult()
         ) { result ->
+            if (!viewModel.checkPermission()) return@registerForActivityResult
             if (result.resultCode == RESULT_OK) {
                 viewModel.showMessage("Device associated")
                 viewModel.refreshChanged()
@@ -75,6 +79,11 @@ class MainActivity : ComponentActivity() {
                             permissionLauncher.launch(
                                 Manifest.permission.BLUETOOTH_CONNECT
                             )
+                        },
+
+                        onSettings = {
+                            startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                Uri.fromParts("package", packageName, null)))
                         },
 
                         onRefresh = viewModel::refresh,

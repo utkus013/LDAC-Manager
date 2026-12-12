@@ -11,6 +11,7 @@ import android.os.Build
 import com.ldacmanager.android.util.DiagnosticLogger
 
 class AudioConnectionReceiver(
+    private val permitted: () -> Boolean,
     private val onConnected: (String) -> Unit,
     private val onDisconnected: (String) -> Unit
 ) : BroadcastReceiver() {
@@ -26,6 +27,7 @@ class AudioConnectionReceiver(
             BluetoothA2dp.ACTION_CONNECTION_STATE_CHANGED
         ) return
 
+        if (!permitted()) return
         val device = if (Build.VERSION.SDK_INT >= 33) {
             intent.getParcelableExtra(
                 BluetoothDevice.EXTRA_DEVICE,

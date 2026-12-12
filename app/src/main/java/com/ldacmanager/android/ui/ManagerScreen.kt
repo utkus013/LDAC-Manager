@@ -16,6 +16,7 @@ import com.ldacmanager.android.data.LdacQuality
 fun ManagerScreen(
     state: AppState,
     onPermission: () -> Unit,
+    onSettings: () -> Unit,
     onRefresh: () -> Unit,
     onAssociate: (String) -> Unit,
     onQuality: (String, LdacQuality) -> Unit,
@@ -77,12 +78,14 @@ fun ManagerScreen(
 
                 Text(
                     "Allow Nearby Devices access to manage " +
-                            "your Bluetooth audio devices."
+                            "your Bluetooth audio devices. Automatic restoration is paused " +
+                            "without access. If no prompt appears, open Settings and allow Nearby devices under Permissions."
                 )
 
                 Button(onClick = onPermission) {
                     Text("Grant permission")
                 }
+                TextButton(onClick = onSettings) { Text("Open app settings") }
 
             } else if (state.devices.isEmpty()) {
 
@@ -121,7 +124,7 @@ fun ManagerScreen(
             }
 
             Text(
-                "LDAC Manager · v0.8.2",
+                "LDAC Manager · v0.8.3",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
