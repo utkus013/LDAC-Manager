@@ -1,34 +1,28 @@
 package com.ldacmanager.android.util
 
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.asStateFlow
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
+import android.content.Context
+import java.util.concurrent.Executors
 
 object DiagnosticLogger {
+    private val history = DiagnosticHistory(Executors.newSingleThreadExecutor { task ->
+        Thread(task, "LDAC diagnostics")
+    })
+    val entries = history.entries
+    val status = history.status
 
-    private const val MAX_ENTRIES = 200
-
-    private val _entries =
-        MutableStateFlow<List<String>>(emptyList())
-
-    val entries = _entries.asStateFlow()
-
-    @Synchronized
-    fun log(message: String) {
-        val time = SimpleDateFormat(
-            "HH:mm:ss",
-            Locale.getDefault()
-        ).format(Date())
-
-        _entries.value = (
-                listOf("[$time] $message") + _entries.value
-                ).take(MAX_ENTRIES)
+    fun initialize(app: Context) {
+        runCatching { history.initialize(DiagnosticFile { app.noBackupFilesDir }) }
     }
 
-    @Synchronized
+    fun log(message: String) {
+        runCatching { history.log(message) }
+    }
+
+    fun device(address: String, message: String) {
+        runCatching { history.log(message, address) }
+    }
+
     fun clear() {
-        _entries.value = emptyList()
+        runCatching { history.clear() }
     }
 }

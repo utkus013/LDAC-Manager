@@ -2,6 +2,7 @@ package com.ldacmanager.android.service
 
 import com.ldacmanager.android.bluetooth.PermissionSession
 import com.ldacmanager.android.data.DevicePreferences
+import com.ldacmanager.android.util.DiagnosticText
 
 // CDM registration is synchronous. Serialize reentrant requests per address and
 // apply only the latest desired state when a platform call returns.
@@ -35,7 +36,7 @@ internal class ObservationSettings(
                     val present = try {
                         associated(address)
                     } catch (e: Exception) {
-                        log("Association check failed: ${e.message}")
+                        log("Association check failed: ${DiagnosticText.failure(e)}")
                         if (session.valid(token)) report("Could not check association for ${device.name}.")
                         continue
                     }
@@ -43,6 +44,7 @@ internal class ObservationSettings(
                     if (!present) {
                         cancel(address)
                         save(device.copy(automatic = false), false)
+                        log("Companion association missing: automatic restoration off")
                         report("Automatic restoration is off. Associate ${device.name} again.")
                     }
                 }
@@ -84,7 +86,7 @@ internal class ObservationSettings(
                     log("Background device observation disabled")
                 }
             } catch (e: Exception) {
-                log("Observation cleanup pending: ${e.message}")
+                log("Observation cleanup pending: ${DiagnosticText.failure(e)}")
                 if (current()) report("Automatic restoration is off. Android could not stop observation.")
             }
             return
@@ -97,7 +99,7 @@ internal class ObservationSettings(
             check(!missing) { "Device association missing" }
             start(address)
         } catch (e: Exception) {
-            log("Observation registration failed: ${e.message}")
+            log("Observation registration failed: ${DiagnosticText.failure(e)}")
             if (!current()) return
             cancel(address)
             save(device.copy(automatic = false), !missing)

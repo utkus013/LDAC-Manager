@@ -1,6 +1,10 @@
 package com.ldacmanager.android.ui
 
 import android.content.ClipData
+import android.os.PersistableBundle
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import com.ldacmanager.android.util.DiagnosticLogger
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -22,6 +26,7 @@ fun DiagnosticsScreen(
     onBack: () -> Unit,
     onClear: () -> Unit
 ) {
+    val status by DiagnosticLogger.status.collectAsState()
     val clipboard = LocalClipboard.current
     val scope = rememberCoroutineScope()
     Scaffold(
@@ -37,8 +42,15 @@ fun DiagnosticsScreen(
                     TextButton(
                         enabled = logs.isNotEmpty(),
                         onClick = {
-                            val clip = ClipData.newPlainText("LDAC Manager logs", logs.joinToString("\n"))
-                            scope.launch { clipboard.setClipEntry(ClipEntry(clip)) }
+                            scope.launch {
+                                val snapshot = DiagnosticLogger.entries.value
+                                if (snapshot.isEmpty()) return@launch
+                                val clip = ClipData.newPlainText("LDAC Manager logs", snapshot.joinToString("\n"))
+                                clip.description.extras = PersistableBundle().apply {
+                                    putBoolean("android.content.extra.IS_SENSITIVE", true)
+                                }
+                                clipboard.setClipEntry(ClipEntry(clip))
+                            }
                         }
                     ) {
                         Text("Copy logs")
@@ -51,23 +63,18 @@ fun DiagnosticsScreen(
         }
     ) { padding ->
 
-        if (logs.isEmpty()) {
-            Column(
-                modifier = Modifier
-                    .padding(padding)
-                    .padding(20.dp)
-            ) {
-                Text("No diagnostic events recorded.")
-            }
-        } else {
+        Column(Modifier.fillMaxSize().padding(padding)) {
+            Text(
+                text = status ?: "Stored locally · Latest 200 entries",
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
+            )
             LazyColumn(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(padding),
+                modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(16.dp),
-                verticalArrangement =
-                    Arrangement.spacedBy(10.dp)
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
+                if (logs.isEmpty()) item { Text("No diagnostic events recorded.") }
                 items(logs) { entry ->
                     SelectionContainer {
                         Text(

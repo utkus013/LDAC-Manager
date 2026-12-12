@@ -19,7 +19,10 @@ internal class QualityRestorer private constructor(context: Context) {
 
         @Synchronized
         fun get(context: Context): QualityRestorer =
-            instance ?: QualityRestorer(context.applicationContext).also { instance = it }
+            instance ?: run {
+                DiagnosticLogger.initialize(context.applicationContext)
+                QualityRestorer(context.applicationContext).also { instance = it }
+            }
     }
 
     private val env = AndroidRestorationEnvironment(context, ::audioAbsent)
@@ -45,6 +48,7 @@ private class AndroidRestorationEnvironment(
     fun observePermissionLoss(coordinator: RestorationCoordinator) {
         connection.session.onLoss {
             repository.permissionRecoveryPending = true
+            DiagnosticLogger.log("Bluetooth permission lost")
             coordinator.permissionLost()
         }
     }
@@ -61,6 +65,7 @@ private class AndroidRestorationEnvironment(
     override fun preference(address: String) = repository.getDevice(address)
 
     override fun log(message: String) = DiagnosticLogger.log(message)
+    override fun logDevice(address: String, message: String) = DiagnosticLogger.device(address, message)
 
     override fun delay(ms: Long, task: () -> Unit): () -> Unit {
         val runnable = Runnable { task() }
@@ -88,7 +93,9 @@ private class AndroidRestorationEnvironment(
                     val device = connectedDevice()
                     check(companion.isAssociated(address)) { "Device association required" }
                     val codec = LdacController.readCodec(proxy, device)
-                    if (!codec.isLdac) throw CodecUnavailable("Waiting for LDAC negotiation")
+                    if (!codec.isLdac) throw CodecUnavailable(
+                        "Waiting for LDAC negotiation", observedNonLdac = codec.name.takeIf { codec.type in 0..3 }
+                    )
                     return codec.quality
                 }
 

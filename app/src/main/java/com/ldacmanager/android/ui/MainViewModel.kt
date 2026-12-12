@@ -7,6 +7,7 @@ import androidx.lifecycle.AndroidViewModel
 import com.ldacmanager.android.bluetooth.*
 import com.ldacmanager.android.data.*
 import com.ldacmanager.android.util.DiagnosticLogger
+import com.ldacmanager.android.util.DiagnosticText
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
@@ -58,7 +59,7 @@ class MainViewModel(application: Application) :
         { address ->
             presence.adapter.forget(address)
             restorer.cancel(address)
-        }, ::showMessage, DiagnosticLogger::log
+        }, ::displayMessage, DiagnosticLogger::log
     )
 
     private val audioReceiver = AudioConnectionReceiver(
@@ -182,7 +183,8 @@ class MainViewModel(application: Application) :
                 if (!saved.automatic) continue
                 if (!device.associated) {
                     observation.set(saved, false)
-                    showMessage("Automatic restoration is off. Associate ${device.name} again.")
+                    DiagnosticLogger.device(device.address, "Companion association missing: automatic restoration off")
+                    displayMessage("Automatic restoration is off. Associate ${device.name} again.")
                 } else if (restoreOnNextSnapshot) {
                     restorer.schedule(device.address, this) { refreshChanged() }
                 }
@@ -199,7 +201,7 @@ class MainViewModel(application: Application) :
             if (_state.value.hasBluetoothPermission) {
                 DiagnosticLogger.log("Detected ${devices.size} audio device(s)")
             }
-        }.onFailure { showMessage(it.message ?: "Bluetooth check failed") }
+        }.onFailure { showMessage("Bluetooth check failed: ${DiagnosticText.failure(it)}") }
     }
 
     @SuppressLint("MissingPermission")
@@ -235,7 +237,7 @@ class MainViewModel(application: Application) :
             }
 
             result.onFailure {
-                showMessage(it.message ?: "Association failed")
+                showMessage("Association failed: ${DiagnosticText.failure(it)}")
             }
         }
     }
@@ -310,13 +312,14 @@ class MainViewModel(application: Application) :
                         "${quality.title} already selected"
                     }
 
-                    showMessage(message)
+                    DiagnosticLogger.device(address, message)
+                    displayMessage(message)
                     refreshChanged()
                 }
 
                 result.onFailure {
                     showMessage(
-                        it.message ?: "Quality change failed"
+                        "Quality change failed: ${DiagnosticText.failure(it)}"
                     )
                 }
             }
@@ -383,9 +386,13 @@ class MainViewModel(application: Application) :
         }
     }
 
-    fun showMessage(message: String) {
+    private fun showMessage(message: String) {
         DiagnosticLogger.log(message)
+        displayMessage(message)
+    }
 
+    // UI messages can contain a friendly device name. Never persist them implicitly.
+    private fun displayMessage(message: String) {
         _state.update {
             it.copy(
                 message = message,

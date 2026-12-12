@@ -405,4 +405,80 @@ class RestorationCoordinatorTest {
         deliver()
         assertEquals(listOf("A", "A"), writes)
     }
+
+    private fun exhaust(error: Exception) {
+        failure = error
+        coordinator.schedule("A")
+        repeat(4) { tick(); deliver() }
+        assertTrue(timers.isEmpty() && callbacks.isEmpty() && writes.isEmpty())
+        assertEquals(4, logs.count { it.startsWith("Restoration attempt ") })
+    }
+
+    @Test fun confirmedAacSkipsAfterFourAttempts() {
+        exhaust(CodecUnavailable("negotiation", observedNonLdac = "AAC"))
+        assertTrue(logs.any { it.contains("attempt 4: LDAC inactive (AAC)") })
+        assertEquals("Restoration skipped: LDAC is not active", logs.last())
+    }
+
+    @Test fun unavailableCodecDoesNotClaimLdacIsOff() {
+        exhaust(CodecUnavailable("Waiting for LDAC negotiation"))
+        assertEquals("Automatic restoration failed: Codec information unavailable", logs.last())
+    }
+
+    @Test fun lastObservationMustConfirmInactiveCodec() {
+        coordinator.schedule("A")
+        failure = CodecUnavailable("negotiation", observedNonLdac = "SBC")
+        repeat(3) { tick(); deliver() }
+        failure = ProfileTimeout()
+        tick()
+        deliver()
+        assertEquals("Automatic restoration failed: Bluetooth profile acquisition timeout", logs.last())
+        assertTrue(timers.isEmpty())
+    }
+
+    @Test fun temporaryNegotiationThenLdacStillVerifies() {
+        coordinator.schedule("A")
+        failure = CodecUnavailable("negotiation", observedNonLdac = "AAC")
+        tick()
+        deliver()
+        failure = null
+        tick()
+        deliver()
+        tick(1500)
+        deliver()
+        assertEquals("Automatic restoration verified", logs.last())
+        assertEquals(1, writes.size)
+        assertFalse(logs.any { "skipped" in it })
+    }
+
+    @Test fun profileAcquisitionFailureRemainsDistinct() {
+        exhaust(ProfileUnavailable("sensitive"))
+        assertEquals("Automatic restoration failed: Bluetooth profile acquisition failed", logs.last())
+    }
+
+    @Test fun terminalFailureCategoriesHaveNoRetriesOrExceptionDetails() {
+        for ((error, category) in listOf(
+            SecurityException("private") to "Permission or access denied",
+            IllegalStateException("Device association required") to "Companion association missing",
+            IllegalStateException("Device disconnected") to "Device disconnected",
+            NoSuchMethodException("private") to "Unsupported codec access"
+        )) {
+            coordinator.schedule("A")
+            failure = error
+            tick()
+            deliver()
+            assertEquals("Automatic restoration failed: $category", logs.last())
+            assertTrue(timers.isEmpty())
+        }
+    }
+
+    @Test fun verificationMismatchNeverReportedAsInactiveCodec() {
+        mismatch()
+        tick()
+        deliver()
+        tick(1500)
+        deliver()
+        assertTrue(logs.last().contains("still differs"))
+        assertFalse(logs.any { "skipped" in it })
+    }
 }

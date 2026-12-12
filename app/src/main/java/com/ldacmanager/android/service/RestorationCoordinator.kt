@@ -5,6 +5,7 @@ import com.ldacmanager.android.bluetooth.ProfileTimeout
 import com.ldacmanager.android.bluetooth.ProfileUnavailable
 import com.ldacmanager.android.data.DevicePreferences
 import com.ldacmanager.android.data.LdacQuality
+import com.ldacmanager.android.util.DiagnosticText
 
 internal interface RestorationProfile {
     fun readQuality(): LdacQuality?
@@ -21,6 +22,7 @@ internal interface RestorationEnvironment {
         result: (Result<Boolean>) -> Unit
     )
     fun log(message: String)
+    fun logDevice(address: String, message: String) = log(message)
 }
 
 // All entry points and callbacks run on the main looper. Identity is the generation token.
@@ -44,7 +46,7 @@ internal class RestorationCoordinator(private val env: RestorationEnvironment) {
         if (!env.permitted() || address in manual) return
         val pref = env.preference(address)?.takeIf { it.automatic } ?: return
         val op = active.getOrPut(address) {
-            env.log("Scheduling restoration for ${pref.name}")
+            env.logDevice(address, "Scheduling restoration")
             Operation(address, pref.quality).also { operation ->
                 operation.cancelDelay = env.delay(2000) { acquire(operation) }
             }
@@ -118,20 +120,26 @@ internal class RestorationCoordinator(private val env: RestorationEnvironment) {
             when {
                 verify -> verified(op, result)
                 result.isSuccess -> {
-                    env.log(if (result.getOrThrow()) "Requested ${op.quality.title}"
+                    env.logDevice(op.address, if (result.getOrThrow()) "Requested ${op.quality.title}"
                         else "Preferred quality already active")
                     op.cancelDelay = env.delay(1500) { acquire(op, verify = true) }
                 }
                 else -> {
-                    env.log("Restoration attempt ${op.attempts}: ${result.exceptionOrNull()?.message}")
                     val failure = result.exceptionOrNull()
+                    val reason = DiagnosticText.failure(failure)
+                    env.logDevice(op.address, "Restoration attempt ${op.attempts}: $reason")
                     val retryable = failure is CodecUnavailable ||
                         failure is ProfileUnavailable || failure is ProfileTimeout
                     if (!op.recovering && retryable && op.attempts < MAX_ATTEMPTS) {
                         op.cancelDelay = env.delay(2000) { acquire(op) }
                     } else {
-                        env.log(if (op.recovering) "Verification recovery failed: ${failure?.message}"
-                            else "Automatic restoration failed")
+                        val terminal = when {
+                            op.recovering -> "Verification recovery failed: $reason"
+                            op.attempts == MAX_ATTEMPTS && failure is CodecUnavailable &&
+                                failure.observedNonLdac != null -> "Restoration skipped: LDAC is not active"
+                            else -> "Automatic restoration failed: $reason"
+                        }
+                        env.logDevice(op.address, terminal)
                         complete(op)
                     }
                 }
@@ -143,18 +151,18 @@ internal class RestorationCoordinator(private val env: RestorationEnvironment) {
         when {
             result.isFailure -> {
                 val stage = if (op.recovering) "Recovery verification" else "Verification"
-                env.log("$stage failed: ${result.exceptionOrNull()?.message}")
+                env.logDevice(op.address, "$stage failed: ${DiagnosticText.failure(result.exceptionOrNull())}")
             }
-            result.getOrThrow() -> env.log(
+            result.getOrThrow() -> env.logDevice(op.address,
                 if (op.recovering) "Automatic restoration verified after recovery"
                 else "Automatic restoration verified"
             )
-            op.recovering -> env.log("Verification recovery failed: configured LDAC quality still differs")
+            op.recovering -> env.logDevice(op.address, "Verification recovery failed: configured LDAC quality still differs")
             op.attempts >= MAX_ATTEMPTS ->
-                env.log("Quality verification mismatch: all $MAX_ATTEMPTS attempts used, no recovery")
+                env.logDevice(op.address, "Quality verification mismatch: all $MAX_ATTEMPTS attempts used, no recovery")
             else -> {
                 op.recovering = true
-                env.log("Quality verification mismatch: scheduling one recovery attempt")
+                env.logDevice(op.address, "Quality verification mismatch: scheduling one recovery attempt")
                 op.cancelDelay = env.delay(2000) { acquire(op) }
                 return
             }

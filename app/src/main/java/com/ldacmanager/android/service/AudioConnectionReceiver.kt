@@ -47,7 +47,7 @@ class AudioConnectionReceiver(
         when (state) {
 
             BluetoothProfile.STATE_CONNECTED -> {
-                DiagnosticLogger.log(
+                DiagnosticLogger.device(device.address,
                     "Audio device connected"
                 )
 
@@ -55,7 +55,7 @@ class AudioConnectionReceiver(
             }
 
             BluetoothProfile.STATE_DISCONNECTED -> {
-                DiagnosticLogger.log(
+                DiagnosticLogger.device(device.address,
                     "Audio device disconnected"
                 )
 
