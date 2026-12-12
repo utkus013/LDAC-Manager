@@ -1,10 +1,12 @@
 package com.ldacmanager.android.bluetooth
 
 import android.annotation.SuppressLint
+import android.annotation.TargetApi
 import android.bluetooth.BluetoothDevice
 import android.companion.AssociationRequest
 import android.companion.BluetoothDeviceFilter
 import android.companion.CompanionDeviceManager
+import android.companion.ObservingDevicePresenceRequest
 import android.content.Context
 import android.content.IntentSender
 import android.os.Build
@@ -15,45 +17,58 @@ class CompanionController(context: Context) {
         CompanionDeviceManager::class.java
     )
 
-    @Suppress("DEPRECATION")
-    fun startObserving(address: String) {
-        val cdm = manager
-            ?: error("Companion Device Manager unavailable")
+    private val cdm get() = manager ?: error("Companion Device Manager unavailable")
 
-        check(isAssociated(address)) {
-            "Device association required"
+    // Framework exception messages can contain a MAC or association ID.
+    private inline fun <T> platformCall(action: () -> T): T = try {
+        action()
+    } catch (_: SecurityException) {
+        throw SecurityException("Companion access denied")
+    } catch (e: Exception) {
+        error("Companion request failed (${e.javaClass.simpleName})")
+    }
+
+    @Suppress("DEPRECATION")
+    internal val directory = AssociationDirectory(
+        Build.VERSION.SDK_INT, BluetoothConnectionManager(context).session,
+        legacy = { platformCall { cdm.associations } },
+        records = {
+            check(Build.VERSION.SDK_INT >= 33)
+            platformCall { modernAssociations() }
         }
+    )
 
-        cdm.startObservingDevicePresence(address)
-    }
+    @TargetApi(33)
+    private fun modernAssociations() = cdm.myAssociations
+        .filterNot { Build.VERSION.SDK_INT >= 35 && it.isSelfManaged }
+        .map { Association(it.id, it.deviceMacAddress?.toString()) }
 
-    @Suppress("DEPRECATION")
-    fun stopObserving(address: String) {
-        val cdm = manager
-            ?: error("Companion Device Manager unavailable")
-
-        cdm.stopObservingDevicePresence(address)
-    }
+    fun startObserving(address: String) = observe(address, true)
+    fun stopObserving(address: String) = observe(address, false)
 
     @Suppress("DEPRECATION")
-    fun isAssociated(address: String): Boolean {
-        val cdm = manager ?: return false
-
-        return if (Build.VERSION.SDK_INT >= 33) {
-            cdm.myAssociations.any {
-                it.deviceMacAddress
-                    ?.toString()
-                    ?.equals(address, ignoreCase = true) == true
+    private fun observe(address: String, enabled: Boolean) {
+        directory.observe(address, enabled, byAddress = { mac, start ->
+            platformCall {
+                if (start) cdm.startObservingDevicePresence(mac)
+                else cdm.stopObservingDevicePresence(mac)
             }
-        } else {
-            cdm.associations.any {
-                it.equals(address, ignoreCase = true)
-            }
-        }
+        }, byId = { id, start ->
+            check(Build.VERSION.SDK_INT >= 36)
+            platformCall { observeById(id, start) }
+        })
     }
+
+    @TargetApi(36)
+    private fun observeById(id: Int, start: Boolean) {
+        val request = ObservingDevicePresenceRequest.Builder().setAssociationId(id).build()
+        if (start) cdm.startObservingDevicePresence(request)
+        else cdm.stopObservingDevicePresence(request)
+    }
+
+    fun isAssociated(address: String) = directory.resolve(address) != null
 
     @SuppressLint("MissingPermission")
-    @Suppress("DEPRECATION")
     fun associate(
         device: BluetoothDevice,
         onChooser: (IntentSender) -> Unit,
@@ -80,25 +95,27 @@ class CompanionController(context: Context) {
                 request,
                 object : CompanionDeviceManager.Callback() {
 
+                    override fun onAssociationPending(intentSender: IntentSender) {
+                        if (Build.VERSION.SDK_INT >= 33) onChooser(intentSender)
+                    }
+
+                    @Suppress("OVERRIDE_DEPRECATION")
                     override fun onDeviceFound(
                         chooserLauncher: IntentSender
                     ) {
-                        onChooser(chooserLauncher)
+                        if (Build.VERSION.SDK_INT < 33) onChooser(chooserLauncher)
                     }
 
                     override fun onFailure(
                         error: CharSequence?
                     ) {
-                        onError(
-                            error?.toString()
-                                ?: "Association failed"
-                        )
+                        onError("Association failed")
                     }
                 },
                 null
             )
         } catch (e: Exception) {
-            onError(e.message ?: "Association failed")
+            onError("Association failed")
         }
     }
 }

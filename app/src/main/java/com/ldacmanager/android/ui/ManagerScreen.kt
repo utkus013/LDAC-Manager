@@ -124,7 +124,7 @@ fun ManagerScreen(
             }
 
             Text(
-                "LDAC Manager · v0.9",
+                "LDAC Manager · v0.9.1",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )

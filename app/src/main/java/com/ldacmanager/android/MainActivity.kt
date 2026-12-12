@@ -10,7 +10,9 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModelProvider
+import com.ldacmanager.android.bluetooth.ChooserGate
 import androidx.compose.runtime.*
 import com.ldacmanager.android.ui.MainViewModel
 import com.ldacmanager.android.ui.ManagerScreen
@@ -19,6 +21,7 @@ import com.ldacmanager.android.ui.DiagnosticsScreen
 
 class MainActivity : ComponentActivity() {
 
+    private val chooser = ChooserGate()
     private lateinit var viewModel: MainViewModel
 
     private val permissionLauncher =
@@ -32,13 +35,7 @@ class MainActivity : ComponentActivity() {
         registerForActivityResult(
             ActivityResultContracts.StartIntentSenderForResult()
         ) { result ->
-            if (!viewModel.checkPermission()) return@registerForActivityResult
-            if (result.resultCode == RESULT_OK) {
-                viewModel.showMessage("Device associated")
-                viewModel.refreshChanged()
-            } else {
-                viewModel.showMessage("Association cancelled")
-            }
+            viewModel.associationResult(result.resultCode == RESULT_OK)
         }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -89,11 +86,15 @@ class MainActivity : ComponentActivity() {
                         onRefresh = viewModel::refresh,
 
                         onAssociate = { address ->
-                            viewModel.associate(address) { sender ->
-                                associationLauncher.launch(
-                                    IntentSenderRequest.Builder(sender)
-                                        .build()
-                                )
+                            val request = chooser.begin()
+                            viewModel.associate(address, chooser, request) { sender ->
+                                if (lifecycle.currentState == Lifecycle.State.RESUMED &&
+                                    !isFinishing && !isDestroyed
+                                ) {
+                                    associationLauncher.launch(
+                                        IntentSenderRequest.Builder(sender).build()
+                                    )
+                                }
                             }
                         },
 
@@ -110,6 +111,11 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    override fun onPause() {
+        chooser.invalidate()
+        super.onPause()
     }
 
     override fun onResume() {

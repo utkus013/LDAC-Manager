@@ -1,5 +1,8 @@
 package com.ldacmanager.android.service
 
+import com.ldacmanager.android.bluetooth.Association
+import com.ldacmanager.android.bluetooth.AssociationDirectory
+import com.ldacmanager.android.bluetooth.PermissionSession
 import com.ldacmanager.android.bluetooth.CodecUnavailable
 import com.ldacmanager.android.bluetooth.ProfileTimeout
 import com.ldacmanager.android.bluetooth.ProfileUnavailable
@@ -377,5 +380,29 @@ class RestorationCoordinatorTest {
         deliver()
         assertTrue(timers.isEmpty())
         assertEquals(1, writes.size)
+    }
+
+    @Test fun delayedEventsAfterVerificationCannotProduceAnotherWrite() {
+        val session = PermissionSession { permitted }
+        val directory = AssociationDirectory(36, session, { emptyList() }, { listOf(Association(7, "A")) })
+        val adapter = PresenceAdapter(36, session, directory, { enabled }, { listOf("A") },
+            { enabled = false }, { _, done -> done(true) }, { coordinator.schedule(it) },
+            coordinator::disconnected, logs::add)
+        adapter.modern(7, PresenceEvent.CONNECTED)
+        adapter.audio("A", true)
+        tick()
+        deliver()
+        tick(1500)
+        deliver()
+        adapter.legacy("A", 7, true)
+        adapter.audio("A", true)
+        adapter.modern(7, PresenceEvent.CONNECTED)
+        assertTrue(timers.isEmpty())
+        assertEquals(listOf("A"), writes)
+        adapter.modern(7, PresenceEvent.DISCONNECTED)
+        adapter.audio("A", true)
+        tick()
+        deliver()
+        assertEquals(listOf("A", "A"), writes)
     }
 }

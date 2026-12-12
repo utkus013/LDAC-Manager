@@ -13,20 +13,30 @@ import com.ldacmanager.android.util.DiagnosticLogger
 
 import com.ldacmanager.android.data.LdacQuality
 
-internal object QualityRestorer {
-    private var instance: RestorationCoordinator? = null
+internal class QualityRestorer private constructor(context: Context) {
+    companion object {
+        private var instance: QualityRestorer? = null
 
-    @Synchronized
-    fun get(context: Context): RestorationCoordinator =
-        instance ?: AndroidRestorationEnvironment(context.applicationContext).let { env ->
-            RestorationCoordinator(env).also {
-                env.observePermissionLoss(it)
-                instance = it
-            }
-        }
+        @Synchronized
+        fun get(context: Context): QualityRestorer =
+            instance ?: QualityRestorer(context.applicationContext).also { instance = it }
+    }
+
+    private val env = AndroidRestorationEnvironment(context, ::audioAbsent)
+    val coordinator = RestorationCoordinator(env).also(env::observePermissionLoss)
+    val presence = PresenceEvents(context, coordinator)
+
+    // A companion hint can precede the actual A2DP connection. Re-arm only
+    // this device when a live profile proves the earlier hint was premature.
+    private fun audioAbsent(address: String) {
+        presence.adapter.forget(address)
+    }
 }
 
-private class AndroidRestorationEnvironment(context: Context) : RestorationEnvironment {
+private class AndroidRestorationEnvironment(
+    context: Context,
+    private val audioAbsent: (String) -> Unit
+) : RestorationEnvironment {
     private val connection = BluetoothConnectionManager(context)
     private val companion = CompanionController(context)
     private val repository = PreferencesRepository(context)
@@ -69,7 +79,10 @@ private class AndroidRestorationEnvironment(context: Context) : RestorationEnvir
             action(object : RestorationProfile {
                 private fun connectedDevice() = proxy.connectedDevices
                     .firstOrNull { it.address == address }
-                    ?: error("Device disconnected")
+                    ?: run {
+                        audioAbsent(address)
+                        error("Device disconnected")
+                    }
 
                 override fun readQuality(): LdacQuality? {
                     val device = connectedDevice()

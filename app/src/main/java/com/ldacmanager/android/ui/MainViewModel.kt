@@ -35,35 +35,41 @@ class MainViewModel(application: Application) :
     val state = _state.asStateFlow()
 
     val logs = DiagnosticLogger.entries
-    private val restorer = QualityRestorer.get(application)
+    private val restoration = QualityRestorer.get(application)
+    private val restorer = restoration.coordinator
 
     private val refreshes = RefreshCoordinator<List<ConnectedDevice>>(::fetchDevices, ::publishDevices)
+    private var launchedAssociation: Pair<String, Any>? = null
     private val manualRequests = mutableMapOf<String, Any>()
     private var restoreOnNextSnapshot = false
     private var receiverRegistered = false
 
     private val session = connection.session
     private val removePermissionListener = session.onLoss(::permissionLost)
+    private val presence = restoration.presence
+    private val stopListening = presence.listen(::refreshChanged)
     private val observation = ObservationSettings(
-        session, companion::isAssociated, companion::startObserving, companion::stopObserving,
+        session, companion.directory::associatedForObservation,
+        companion::startObserving, companion::stopObserving,
         { preference, cleanup ->
             repository.saveDevice(preference, cleanup)
             _state.update { it.copy(preferences = repository.getDevices()) }
         },
-        restorer::cancel, ::showMessage, DiagnosticLogger::log
+        { address ->
+            presence.adapter.forget(address)
+            restorer.cancel(address)
+        }, ::showMessage, DiagnosticLogger::log
     )
 
     private val audioReceiver = AudioConnectionReceiver(
         permitted = ::checkPermission,
         onConnected = { address ->
             refreshChanged()
-            restorer.schedule(address, this) {
-                refreshChanged()
-            }
+            presence.adapter.audio(address, true)
         },
         onDisconnected = { address ->
             manualRequests.remove(address)
-            restorer.disconnected(address)
+            presence.adapter.audio(address, false)
             refreshChanged()
         }
     )
@@ -84,6 +90,7 @@ class MainViewModel(application: Application) :
         repository.permissionRecoveryPending = true
         refreshes.invalidate()
         manualRequests.clear()
+        launchedAssociation = null
         unregisterAudioReceiver()
         if (_state.value.hasBluetoothPermission) DiagnosticLogger.log("Bluetooth access lost")
         _state.value = AppState(preferences = repository.getDevices())
@@ -196,13 +203,15 @@ class MainViewModel(application: Application) :
     }
 
     @SuppressLint("MissingPermission")
-    fun associate(
+    internal fun associate(
         address: String,
+        gate: ChooserGate,
+        request: Any,
         onChooser: (IntentSender) -> Unit
     ) {
         val permission = session.current() ?: return
         connection.getConnectedDevices { result ->
-            if (!session.valid(permission)) return@getConnectedDevices
+            if (!session.valid(permission) || !gate.current(request)) return@getConnectedDevices
             result.onSuccess { devices ->
                 val device = devices.firstOrNull {
                     it.address == address
@@ -215,8 +224,13 @@ class MainViewModel(application: Application) :
 
                 companion.associate(
                     device = device,
-                    onChooser = { if (session.valid(permission)) onChooser(it) },
-                    onError = { if (session.valid(permission)) showMessage(it) }
+                    onChooser = { sender ->
+                        if (session.valid(permission) && gate.claim(request)) {
+                            launchedAssociation = address to permission
+                            onChooser(sender)
+                        }
+                    },
+                    onError = { if (session.valid(permission) && gate.claim(request)) showMessage(it) }
                 )
             }
 
@@ -224,6 +238,19 @@ class MainViewModel(application: Application) :
                 showMessage(it.message ?: "Association failed")
             }
         }
+    }
+
+    fun associationResult(success: Boolean) {
+        val launched = launchedAssociation
+        launchedAssociation = null
+        if (!checkPermission()) return
+        if (launched != null && session.valid(launched.second)) {
+            if (!success) showMessage("Association cancelled")
+            else if (runCatching { companion.isAssociated(launched.first) }.getOrDefault(false)) {
+                showMessage("Device associated")
+            }
+        }
+        if (success) refreshChanged()
     }
 
     @SuppressLint("MissingPermission")
@@ -339,6 +366,7 @@ class MainViewModel(application: Application) :
     }
 
     override fun onCleared() {
+        stopListening()
         removePermissionListener()
         refreshes.dispose()
         restorer.detach(this)
