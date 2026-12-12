@@ -179,7 +179,9 @@ private fun DeviceSection(
     }
     if (device.mode != DeviceMode.LDAC) {
         if (device.canDisableOnly(preference?.automatic == true)) {
-            RestorationCard(true, !loading, false) { if (!it) automatic(false) }
+            Spacer(Modifier.height(sectionGap))
+            RestorationCard(true, !loading, false, change = { if (!it) automatic(false) },
+                subtitle = "Restoration requires active LDAC.")
         }
         return
     }
@@ -271,7 +273,10 @@ private fun Choice(quality: LdacQuality, selected: Boolean, enabled: Boolean, ch
 }
 
 @Composable
-private fun RestorationCard(checked: Boolean, enabled: Boolean, matches: Boolean, change: (Boolean) -> Unit) {
+private fun RestorationCard(
+    checked: Boolean, enabled: Boolean, matches: Boolean, change: (Boolean) -> Unit,
+    subtitle: String = "Restore quality on connection"
+) {
     val colors = MaterialTheme.colorScheme
     Panel {
         Row(Modifier.fillMaxWidth().toggleable(checked, enabled = enabled, role = Role.Switch,
@@ -279,7 +284,7 @@ private fun RestorationCard(checked: Boolean, enabled: Boolean, matches: Boolean
             verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text("Automatic restoration", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                Text("Restore quality on connection", style = MaterialTheme.typography.bodyMedium, letterSpacing = 0.sp,
+                Text(subtitle, style = MaterialTheme.typography.bodyMedium, letterSpacing = 0.sp,
                     color = colors.onSurfaceVariant)
             }
             Spacer(Modifier.width(8.dp))
