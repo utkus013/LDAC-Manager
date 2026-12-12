@@ -40,7 +40,7 @@ internal class PresenceEvents(context: Context, restorer: RestorationCoordinator
                 done(result.getOrNull()?.any { it.address.equals(address, true) })
             }
         },
-        schedule = { restorer.schedule(it, this, ::refresh) },
+        schedule = { address, arrival -> restorer.scheduleFrom(address, arrival, this, ::refresh) },
         disconnect = restorer::disconnected,
         denied = { repository.permissionRecoveryPending = true },
         log = DiagnosticLogger::log

@@ -8,7 +8,7 @@ import com.ldacmanager.android.data.LdacQuality
 import com.ldacmanager.android.util.DiagnosticText
 
 internal interface RestorationProfile {
-    fun readQuality(): LdacQuality?
+    fun readQuality(connected: () -> Unit): LdacQuality?
     fun apply(quality: LdacQuality): Boolean
 }
 
@@ -26,12 +26,20 @@ internal interface RestorationEnvironment {
 }
 
 // All entry points and callbacks run on the main looper. Identity is the generation token.
-internal class RestorationCoordinator(private val env: RestorationEnvironment) {
+internal class RestorationCoordinator(
+    private val env: RestorationEnvironment,
+    private val now: () -> Long = System::nanoTime,
+    private val report: (String, String) -> Unit = { _, _ -> }
+) {
     private companion object {
         const val MAX_ATTEMPTS = 4
     }
 
-    private class Operation(val address: String, val quality: LdacQuality) {
+    private class Operation(
+        val address: String,
+        val quality: LdacQuality,
+        val timing: RestorationTiming
+    ) {
         var attempts = 0
         var recovering = false
         var acquisition: Any? = null
@@ -42,12 +50,20 @@ internal class RestorationCoordinator(private val env: RestorationEnvironment) {
     private val active = mutableMapOf<String, Operation>()
     private val manual = mutableMapOf<String, Any>()
 
-    fun schedule(address: String, owner: Any? = null, onComplete: () -> Unit = {}) {
+    fun observeUi(address: String, start: Long, read: Long, type: Int) {
+        active[address]?.timing?.observe(start, read, type)
+    }
+
+    fun schedule(address: String, owner: Any? = null, onComplete: () -> Unit = {}) =
+        scheduleFrom(address, Arrival(Origin.APP, now()), owner, onComplete)
+
+    fun scheduleFrom(address: String, arrival: Arrival, owner: Any? = null, onComplete: () -> Unit = {}) {
+        val normalized = now()
         if (!env.permitted() || address in manual) return
         val pref = env.preference(address)?.takeIf { it.automatic } ?: return
         val op = active.getOrPut(address) {
             env.logDevice(address, "Scheduling restoration")
-            Operation(address, pref.quality).also { operation ->
+            Operation(address, pref.quality, RestorationTiming(arrival, normalized, now)).also { operation ->
                 operation.cancelDelay = env.delay(2000) { acquire(operation) }
             }
         }
@@ -62,6 +78,7 @@ internal class RestorationCoordinator(private val env: RestorationEnvironment) {
         active.remove(address)?.let {
             it.cancelDelay?.invoke()
             it.listeners.clear()
+            record(it, "cancelled")
         }
     }
 
@@ -109,13 +126,18 @@ internal class RestorationCoordinator(private val env: RestorationEnvironment) {
         val request = Any()
         op.acquisition = request
         fun valid() = op.acquisition === request && current(op)
+        op.timing.begin(verify, op.recovering)
         env.withProfile(op.address, action = { profile ->
             if (!valid()) return@withProfile false
-            val quality = profile.readQuality()
+            op.timing.acquired()
+            val quality = profile.readQuality(op.timing::connected)
+            op.timing.active()
             if (verify) quality == op.quality
-            else valid() && profile.apply(op.quality)
+            else valid() && op.timing.apply { profile.apply(op.quality) }
         }, result = { result ->
             if (!valid()) return@withProfile
+            op.timing.acquired()
+            if (verify) op.timing.checked()
             op.acquisition = null
             when {
                 verify -> verified(op, result)
@@ -140,7 +162,7 @@ internal class RestorationCoordinator(private val env: RestorationEnvironment) {
                             else -> "Automatic restoration failed: $reason"
                         }
                         env.logDevice(op.address, terminal)
-                        complete(op)
+                        complete(op, timingFailure(failure))
                     }
                 }
             }
@@ -167,11 +189,20 @@ internal class RestorationCoordinator(private val env: RestorationEnvironment) {
                 return
             }
         }
-        complete(op)
+        complete(op, when {
+            result.isFailure -> timingFailure(result.exceptionOrNull())
+            result.getOrThrow() -> "verified"
+            else -> "mismatch"
+        })
     }
 
-    private fun complete(op: Operation) {
+    private fun record(op: Operation, outcome: String) {
+        runCatching { report(op.address, op.timing.summary(op.attempts, outcome)) }
+    }
+
+    private fun complete(op: Operation, outcome: String) {
         active.remove(op.address)
+        record(op, outcome)
         op.listeners.values.forEach { it() }
         op.listeners.clear()
     }

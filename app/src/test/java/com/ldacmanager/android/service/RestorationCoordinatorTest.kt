@@ -24,6 +24,12 @@ class RestorationCoordinatorTest {
     private var failure: Exception? = null
     private var afterRead: () -> Unit = {}
 
+    private var elapsed = 100L
+    private fun nanos() = elapsed * 1_000_000
+    private val summaries = mutableListOf<Pair<String, String>>()
+    private var broken = false
+    private var same = false
+    private var acquisitions = 0
     private val coordinator = RestorationCoordinator(object : RestorationEnvironment {
         override fun permitted() = permitted
         override fun preference(address: String) = DevicePreferences(address, address, quality, enabled)
@@ -39,16 +45,19 @@ class RestorationCoordinatorTest {
             action: (RestorationProfile) -> Boolean,
             result: (Result<Boolean>) -> Unit
         ) {
+            acquisitions++
             callbacks.add {
                 result(runCatching {
                     failure?.let { throw it }
                     action(object : RestorationProfile {
-                        override fun readQuality(): LdacQuality {
+                        override fun readQuality(connected: () -> Unit): LdacQuality {
+                            connected()
                             reads++
                             afterRead()
                             return configured
                         }
                         override fun apply(quality: LdacQuality): Boolean {
+                            if (same) return false
                             writes.add(address)
                             return true
                         }
@@ -56,15 +65,231 @@ class RestorationCoordinatorTest {
                 })
             }
         }
-    })
+    }, ::nanos) { address, summary ->
+        if (broken) error("storage unavailable")
+        summaries.add(address to summary)
+    }
 
     private fun tick(ms: Long = 2000) {
         val timer = timers.removeAt(0)
         assertEquals(ms, timer.first)
+        elapsed += ms
         timer.second()
     }
 
     private fun deliver(index: Int = 0) = callbacks.removeAt(index).invoke()
+
+    private fun connect(address: String = "A") =
+        coordinator.scheduleFrom(address, Arrival(Origin.BT, nanos() - 5_000_000))
+
+    private fun summary(vararg fields: String) {
+        val line = summaries.single().second
+        fields.forEach { assertTrue("$it missing in $line", it in line) }
+    }
+
+    @Test fun monotonicOffsetsAndProfileDurations() {
+        connect()
+        tick()
+        elapsed += 22
+        afterRead = { elapsed += 3 }
+        deliver()
+        tick(1500)
+        elapsed += 12
+        deliver()
+        summary("BT verified", "n=5 op=5 try=2005 wait=2000", "profiles=2[22,12]",
+            "bt=2027 ldac=2030 req=2030-2030", "v=3530-3545 r2v=1515 end=3545")
+    }
+
+    @Test fun duplicateKeepsFirstCallbackAndTimer() {
+        connect()
+        elapsed += 25
+        coordinator.scheduleFrom("A", Arrival(Origin.A2DP, nanos()))
+        assertEquals(1, timers.size)
+        coordinator.cancel("A")
+        summary("BT cancelled", "end=30")
+    }
+
+    @Test fun noExtraAcquisitionsReadsOrWrites() {
+        connect()
+        tick()
+        deliver()
+        tick(1500)
+        deliver()
+        assertEquals(2, acquisitions)
+        assertEquals(2, reads)
+        assertEquals(1, writes.size)
+        summary("a=1", "writes=1 same=0 profiles=2")
+    }
+
+    @Test fun alreadyCorrectIsNotAWrite() {
+        same = true
+        connect()
+        tick()
+        deliver()
+        tick(1500)
+        deliver()
+        summary("verified", "writes=0 same=1", "req=- ")
+    }
+
+    @Test fun interruptedFirstWriteDuringRecoveryHasNoPreviousVerification() {
+        same = true
+        connect()
+        tick()
+        deliver()
+        configured = LdacQuality.BALANCED
+        tick(1500)
+        deliver()
+        same = false
+        tick()
+        deliver()
+        coordinator.cancel("A")
+        summary("cancelled", "writes=1 same=1", "v=- r2v=-")
+    }
+
+    @Test fun inactiveAfterFourAttemptsIsNotTemporary() {
+        connect()
+        failure = CodecUnavailable("waiting", "AAC")
+        repeat(4) { tick(); deliver() }
+        summary("inactive a=4 retry=3", "writes=0 same=0 profiles=4")
+        assertTrue(timers.isEmpty())
+    }
+
+    @Test fun missingStatusAfterFourAttemptsIsTemporary() {
+        connect()
+        failure = CodecUnavailable("waiting")
+        repeat(4) { tick(); deliver() }
+        summary("temporary a=4 retry=3", "ldac=-")
+    }
+
+    @Test fun retryAndRecoveryShareBudget() {
+        connect()
+        failure = ProfileTimeout()
+        tick()
+        elapsed += 5000
+        deliver()
+        failure = null
+        tick()
+        deliver()
+        configured = LdacQuality.BALANCED
+        tick(1500)
+        deliver()
+        tick()
+        deliver()
+        configured = quality
+        tick(1500)
+        deliver()
+        summary("verified a=3 retry=1 rec=1 writes=2", "profiles=5[5000,0,0,0,0]", "next=9005,12505")
+    }
+
+    @Test fun cancelledProfileIgnoresLateCallback() {
+        connect()
+        tick()
+        coordinator.beginManual("A")
+        deliver()
+        summary("cancelled", "profiles=1[?]", "writes=0")
+        assertEquals(0, reads)
+    }
+
+    @Test fun rapidReconnectRejectsPreviousSnapshot() {
+        connect()
+        val old = nanos()
+        coordinator.disconnected("A")
+        elapsed += 100
+        connect()
+        coordinator.observeUi("A", old, nanos(), 4)
+        coordinator.cancel("A")
+        assertEquals(2, summaries.size)
+        assertTrue(summaries.last().second.contains("ui=?"))
+        assertTrue(summaries.last().second.contains("end=5"))
+    }
+
+    @Test fun multipleDevicesHaveIndependentOriginsAndObservations() {
+        connect()
+        elapsed += 30
+        connect("B")
+        coordinator.observeUi("A", nanos(), nanos(), 4)
+        coordinator.cancel("B")
+        coordinator.cancel("A")
+        assertEquals(listOf("B", "A"), summaries.map { it.first })
+        assertTrue(summaries.first().second.contains("ui=?"))
+        assertTrue(summaries.last().second.contains("ui=LDAC@35"))
+    }
+
+    @Test fun earlyUiDoesNotAdvanceTimer() {
+        connect()
+        val start = nanos()
+        elapsed += 15
+        coordinator.observeUi("A", start, nanos(), 4)
+        assertEquals(0, acquisitions)
+        assertEquals(2000L, timers.single().first)
+        tick()
+        deliver()
+        tick(1500)
+        deliver()
+        summary("ui=LDAC@20", "ldac=20", "profiles=2")
+    }
+
+    @Test fun noUiIsUnknownEvenWhenFirstAttemptFindsLdac() {
+        connect()
+        tick()
+        deliver()
+        coordinator.cancel("A")
+        summary("ui=?", "ldac=2005")
+    }
+
+    @Test fun inactiveUiIsDistinctFromMissing() {
+        connect()
+        coordinator.observeUi("A", nanos(), nanos(), 1)
+        coordinator.cancel("A")
+        summary("ui=off@5", "ldac=-")
+    }
+
+    @Test fun unknownCodecOrLateUiIsNotEarlyEvidence() {
+        connect()
+        coordinator.observeUi("A", nanos(), nanos(), 99)
+        tick()
+        coordinator.observeUi("A", nanos(), nanos(), 4)
+        coordinator.cancel("A")
+        summary("ui=?", "ldac=2005")
+    }
+
+    @Test fun diagnosticFailureCannotBlockCompletionOrNextOperation() {
+        broken = true
+        var completed = false
+        coordinator.schedule("A", this) { completed = true }
+        tick()
+        deliver()
+        tick(1500)
+        deliver()
+        assertTrue(completed)
+        connect()
+        assertEquals(1, timers.size)
+    }
+
+    @Test fun failureDetailsAndIdentifiersNeverEnterSummary() {
+        connect("AA:BB:CC:DD:EE:FF")
+        failure = SecurityException("association id=123 and private name")
+        tick()
+        deliver()
+        summary("permanent", "writes=0")
+        val line = summaries.single().second
+        assertFalse("AA:" in line || "123" in line || "private" in line)
+    }
+
+    @Test fun largestSummaryFitsIncludingNeutralPrefix() {
+        val timing = RestorationTiming(Arrival(Origin.ADDRESS, 0), 99_999_000_000, { 99_999_000_000 })
+        timing.observe(1, 99_999_000_000, 4)
+        repeat(6) { index ->
+            timing.begin(index == 3 || index == 5, index == 4)
+            timing.acquired()
+            timing.connected()
+            timing.apply { true }
+            timing.checked()
+        }
+        val line = "Device 2147483647 · " + timing.summary(4, "permanent")
+        assertTrue(line.length <= 256)
+        assertEquals(line, com.ldacmanager.android.util.DiagnosticText.sanitize(line))
+    }
 
     @Test fun duplicateEventsJoinThroughVerification() {
         var completed = 0
@@ -386,7 +611,7 @@ class RestorationCoordinatorTest {
         val session = PermissionSession { permitted }
         val directory = AssociationDirectory(36, session, { emptyList() }, { listOf(Association(7, "A")) })
         val adapter = PresenceAdapter(36, session, directory, { enabled }, { listOf("A") },
-            { enabled = false }, { _, done -> done(true) }, { coordinator.schedule(it) },
+            { enabled = false }, { _, done -> done(true) }, { address, arrival -> coordinator.scheduleFrom(address, arrival) },
             coordinator::disconnected, logs::add)
         adapter.modern(7, PresenceEvent.CONNECTED)
         adapter.audio("A", true)

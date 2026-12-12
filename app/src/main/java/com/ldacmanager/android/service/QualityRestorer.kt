@@ -26,7 +26,9 @@ internal class QualityRestorer private constructor(context: Context) {
     }
 
     private val env = AndroidRestorationEnvironment(context, ::audioAbsent)
-    val coordinator = RestorationCoordinator(env).also(env::observePermissionLoss)
+    val coordinator = RestorationCoordinator(
+        env, android.os.SystemClock::elapsedRealtimeNanos, DiagnosticLogger::device
+    ).also(env::observePermissionLoss)
     val presence = PresenceEvents(context, coordinator)
 
     // A companion hint can precede the actual A2DP connection. Re-arm only
@@ -89,8 +91,9 @@ private class AndroidRestorationEnvironment(
                         error("Device disconnected")
                     }
 
-                override fun readQuality(): LdacQuality? {
+                override fun readQuality(connected: () -> Unit): LdacQuality? {
                     val device = connectedDevice()
+                    connected()
                     check(companion.isAssociated(address)) { "Device association required" }
                     val codec = LdacController.readCodec(proxy, device)
                     if (!codec.isLdac) throw CodecUnavailable(

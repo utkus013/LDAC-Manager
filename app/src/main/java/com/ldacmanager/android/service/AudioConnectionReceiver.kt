@@ -12,7 +12,7 @@ import com.ldacmanager.android.util.DiagnosticLogger
 
 class AudioConnectionReceiver(
     private val permitted: () -> Boolean,
-    private val onConnected: (String) -> Unit,
+    private val onConnected: (String, Long) -> Unit,
     private val onDisconnected: (String) -> Unit
 ) : BroadcastReceiver() {
 
@@ -22,6 +22,7 @@ class AudioConnectionReceiver(
         context: Context,
         intent: Intent
     ) {
+        val delivered = android.os.SystemClock.elapsedRealtimeNanos()
         if (
             intent.action !=
             BluetoothA2dp.ACTION_CONNECTION_STATE_CHANGED
@@ -51,7 +52,7 @@ class AudioConnectionReceiver(
                     "Audio device connected"
                 )
 
-                onConnected(device.address)
+                onConnected(device.address, delivered)
             }
 
             BluetoothProfile.STATE_DISCONNECTED -> {

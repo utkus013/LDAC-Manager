@@ -15,6 +15,7 @@ import android.bluetooth.BluetoothA2dp
 import android.content.Context
 import android.content.IntentFilter
 import android.os.Build
+import android.os.SystemClock
 import com.ldacmanager.android.service.AudioConnectionReceiver
 import com.ldacmanager.android.service.QualityRestorer
 import com.ldacmanager.android.service.ObservationSettings
@@ -39,7 +40,13 @@ class MainViewModel(application: Application) :
     private val restoration = QualityRestorer.get(application)
     private val restorer = restoration.coordinator
 
-    private val refreshes = RefreshCoordinator<List<ConnectedDevice>>(::fetchDevices, ::publishDevices)
+    private class Snapshot(
+        val devices: List<ConnectedDevice>,
+        val started: Long,
+        val reads: Map<String, Long>
+    )
+
+    private val refreshes = RefreshCoordinator<Snapshot>(::fetchDevices, ::publishDevices)
     private var launchedAssociation: Pair<String, Any>? = null
     private val manualRequests = mutableMapOf<String, Any>()
     private var restoreOnNextSnapshot = false
@@ -64,9 +71,9 @@ class MainViewModel(application: Application) :
 
     private val audioReceiver = AudioConnectionReceiver(
         permitted = ::checkPermission,
-        onConnected = { address ->
+        onConnected = { address, delivered ->
             refreshChanged()
-            presence.adapter.audio(address, true)
+            presence.adapter.audio(address, true, delivered)
         },
         onDisconnected = { address ->
             manualRequests.remove(address)
@@ -112,7 +119,9 @@ class MainViewModel(application: Application) :
     }
 
     @SuppressLint("MissingPermission")
-    private fun fetchDevices(done: (Result<List<ConnectedDevice>>) -> Unit) {
+    private fun fetchDevices(done: (Result<Snapshot>) -> Unit) {
+        val started = SystemClock.elapsedRealtimeNanos()
+        val reads = mutableMapOf<String, Long>()
         val token = session.current() ?: return
         if (!_state.value.hasBluetoothPermission) {
             val recovering = repository.permissionRecoveryPending
@@ -157,6 +166,7 @@ class MainViewModel(application: Application) :
                             codec = LdacController.readCodec(
                                 proxy, device
                             )
+                            reads[address] = SystemClock.elapsedRealtimeNanos()
                         } catch (e: Exception) {
                             error = (e.cause ?: e).message
                         }
@@ -171,14 +181,20 @@ class MainViewModel(application: Application) :
                     )
                 }
             },
-            onResult = { if (session.valid(token)) done(it) }
+            onResult = { if (session.valid(token)) done(it.map { devices -> Snapshot(devices, started, reads) }) }
         )
     }
 
-    private fun publishDevices(result: Result<List<ConnectedDevice>>) {
-        result.onSuccess { devices ->
+    private fun publishDevices(result: Result<Snapshot>) {
+        result.onSuccess { snapshot ->
+            val devices = snapshot.devices
             for (device in devices) {
                 if (!checkPermission()) return
+                // Only published refreshes survive coalescing and generation invalidation.
+                val read = snapshot.reads[device.address]
+                if (read != null && device.codec != null) {
+                    restorer.observeUi(device.address, snapshot.started, read, device.codec.type)
+                }
                 val saved = repository.getDevice(device.address) ?: continue
                 if (!saved.automatic) continue
                 if (!device.associated) {

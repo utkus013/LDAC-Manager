@@ -5,6 +5,7 @@ import android.companion.AssociationInfo
 import android.companion.CompanionDeviceService
 import android.companion.DevicePresenceEvent
 import android.os.Build
+import android.os.SystemClock
 import com.ldacmanager.android.util.DiagnosticLogger
 
 // Retain legacy overrides for older releases and framework compatibility delivery.
@@ -24,9 +25,9 @@ class LdacCompanionService : CompanionDeviceService() {
     }
 
     // Never call super: the framework can bridge association callbacks to String callbacks.
-    override fun onDeviceAppeared(address: String) = presence.legacy(address, null, true)
+    override fun onDeviceAppeared(address: String) = presence.legacy(address, null, true, SystemClock.elapsedRealtimeNanos())
 
-    override fun onDeviceDisappeared(address: String) = presence.legacy(address, null, false)
+    override fun onDeviceDisappeared(address: String) = presence.legacy(address, null, false, SystemClock.elapsedRealtimeNanos())
 
     @TargetApi(33)
     override fun onDeviceAppeared(associationInfo: AssociationInfo) = legacy(associationInfo, true)
@@ -36,16 +37,18 @@ class LdacCompanionService : CompanionDeviceService() {
 
     @TargetApi(33)
     private fun legacy(info: AssociationInfo, appeared: Boolean) {
+        val delivered = SystemClock.elapsedRealtimeNanos()
         if (Build.VERSION.SDK_INT >= 35 && info.isSelfManaged) return
         val address = info.deviceMacAddress?.toString() ?: return
-        presence.legacy(address, info.id, appeared)
+        presence.legacy(address, info.id, appeared, delivered)
     }
 
     @TargetApi(36)
     override fun onDevicePresenceEvent(event: DevicePresenceEvent) {
+        val delivered = SystemClock.elapsedRealtimeNanos()
         if (event.associationId == DevicePresenceEvent.NO_ASSOCIATION) return
         val supportsRemoval = Build.VERSION.SDK_INT_FULL >= Build.VERSION_CODES_FULL.BAKLAVA_1
-        presence.modern(event.associationId, classifyPresence(event.event, supportsRemoval))
+        presence.modern(event.associationId, classifyPresence(event.event, supportsRemoval), delivered)
     }
 
     override fun onDestroy() {

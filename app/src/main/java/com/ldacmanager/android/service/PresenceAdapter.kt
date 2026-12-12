@@ -16,13 +16,13 @@ internal class PresenceAdapter(
     private val savedAddresses: () -> List<String>,
     private val disable: (String) -> Unit,
     private val probe: (String, (Boolean?) -> Unit) -> Unit,
-    private val schedule: (String) -> Unit,
+    private val schedule: (String, Arrival) -> Unit,
     private val disconnect: (String) -> Unit,
     private val log: (String) -> Unit,
     private val denied: () -> Unit = {}
 ) {
     private val connected = mutableSetOf<String>()
-    private class Probe(val appeared: Boolean)
+    private class Probe(val appeared: Boolean, val arrival: Arrival)
     private val pending = mutableMapOf<String, Probe>()
     private val identities = mutableMapOf<Int, String>()
 
@@ -57,19 +57,19 @@ internal class PresenceAdapter(
         return token
     }
 
-    private fun transition(address: String, up: Boolean) {
-        pending.remove(address)
+    private fun transition(address: String, up: Boolean, arrival: Arrival) {
+        val earlier = pending.remove(address)
         if (!up) {
             connected.remove(address)
             disconnect(address)
         } else if (enabled(address) && connected.add(address)) {
-            schedule(address)
+            schedule(address, earlier?.takeIf { it.appeared }?.arrival ?: arrival)
         }
     }
 
-    fun audio(address: String, up: Boolean) {
+    fun audio(address: String, up: Boolean, delivered: Long = System.nanoTime()) {
         if (session.current() == null) return
-        transition(address.uppercase(), up)
+        transition(address.uppercase(), up, Arrival(Origin.A2DP, delivered))
     }
 
     private inline fun guarded(block: () -> Unit) {
@@ -80,7 +80,7 @@ internal class PresenceAdapter(
         }
     }
 
-    fun modern(id: Int, event: PresenceEvent) {
+    fun modern(id: Int, event: PresenceEvent, delivered: Long = System.nanoTime()) {
         if (event == PresenceEvent.OTHER) return
         log("Companion event: ${event.name}")
         if (event == PresenceEvent.BLE_NEAR || event == PresenceEvent.BLE_AWAY) return
@@ -93,11 +93,12 @@ internal class PresenceAdapter(
             val address = directory.resolve(id = id)?.address ?: return
             if (!enabled(address)) return
             remember(id, address)
-            transition(address, event == PresenceEvent.CONNECTED)
+            transition(address, event == PresenceEvent.CONNECTED, Arrival(Origin.BT, delivered))
         }
     }
 
-    fun legacy(address: String, id: Int?, appeared: Boolean) {
+    fun legacy(address: String, id: Int?, appeared: Boolean, delivered: Long = System.nanoTime()) {
+        val arrival = Arrival(if (id == null) Origin.ADDRESS else Origin.INFO, delivered)
         val path = if (id == null) "address" else "association"
         log("Companion $path: " + if (appeared) "appeared" else "disappeared")
         guarded {
@@ -115,12 +116,12 @@ internal class PresenceAdapter(
                 connected.remove(mac)
             }
             if (appeared && sdk < 36) {
-                transition(mac, true)
+                transition(mac, true, arrival)
                 return
             }
             // Legacy callbacks don't identify the transport. On 36+ they can
             // accompany BLE-only events. A newer transition supersedes this snapshot.
-            val request = Probe(appeared)
+            val request = Probe(appeared, arrival)
             pending[mac] = request
             probe(mac) { audio ->
                 if (pending[mac] !== request) return@probe
@@ -134,7 +135,7 @@ internal class PresenceAdapter(
                 }
                 if (audio != appeared) return@probe
                 guarded {
-                    if (directory.resolve(mac, row.id) != null) transition(mac, appeared)
+                    if (directory.resolve(mac, row.id) != null) transition(mac, appeared, arrival)
                 }
             }
         }

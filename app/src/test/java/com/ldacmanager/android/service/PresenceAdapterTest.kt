@@ -12,6 +12,7 @@ class PresenceAdapterTest {
     private val session = PermissionSession { granted }
     private var rows = listOf(Association(7, "AA"), Association(9, "BB"))
     private val enabled = mutableSetOf("AA", "BB")
+    private val arrivals = mutableListOf<Arrival>()
     private val scheduled = mutableListOf<String>()
     private val cancelled = mutableListOf<String>()
     private val probes = mutableListOf<(Boolean?) -> Unit>()
@@ -21,10 +22,26 @@ class PresenceAdapterTest {
         AssociationDirectory(sdk, session, { listOf("AA", "BB") },
             { if (revokeOnLookup) granted = false; rows }),
         enabled::contains, { enabled.toList() }, { enabled.remove(it) },
-        { _, callback -> probes.add(callback) }, { scheduled.add(it) },
+        { _, callback -> probes.add(callback) }, { address, arrival ->
+            arrivals.add(arrival)
+            scheduled.add(address)
+        },
         { cancelled.add(it) }, { logs.add(it) }
     )
     private val events = adapter()
+
+    @Test fun overlappingSourcesKeepFirstPendingArrivalWithoutExtraProbe() {
+        events.legacy("AA", 7, true, 100L)
+        events.modern(7, PresenceEvent.CONNECTED, 200L)
+        events.audio("AA", true, 300L)
+        probes.single()(true)
+        assertEquals(100L, arrivals.single().time)
+        assertEquals(Origin.INFO, arrivals.single().source)
+        events.audio("AA", false, 400L)
+        events.audio("AA", true, 500L)
+        assertEquals(500L, arrivals.last().time)
+        assertEquals(Origin.A2DP, arrivals.last().source)
+    }
 
     @Test fun coldServiceNeedsNoUiAndRoutesBothBluetoothEdges() {
         events.modern(7, PresenceEvent.CONNECTED)
