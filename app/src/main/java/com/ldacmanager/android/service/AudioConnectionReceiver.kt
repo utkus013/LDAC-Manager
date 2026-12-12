@@ -1,0 +1,64 @@
+package com.ldacmanager.android.service
+
+import android.annotation.SuppressLint
+import android.bluetooth.BluetoothA2dp
+import android.bluetooth.BluetoothDevice
+import android.bluetooth.BluetoothProfile
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.os.Build
+import com.ldacmanager.android.util.DiagnosticLogger
+
+class AudioConnectionReceiver(
+    private val onConnected: (String) -> Unit,
+    private val onDisconnected: (String) -> Unit
+) : BroadcastReceiver() {
+
+    @SuppressLint("MissingPermission")
+    @Suppress("DEPRECATION")
+    override fun onReceive(
+        context: Context,
+        intent: Intent
+    ) {
+        if (
+            intent.action !=
+            BluetoothA2dp.ACTION_CONNECTION_STATE_CHANGED
+        ) return
+
+        val device = if (Build.VERSION.SDK_INT >= 33) {
+            intent.getParcelableExtra(
+                BluetoothDevice.EXTRA_DEVICE,
+                BluetoothDevice::class.java
+            )
+        } else {
+            intent.getParcelableExtra<BluetoothDevice>(
+                BluetoothDevice.EXTRA_DEVICE
+            )
+        } ?: return
+
+        val state = intent.getIntExtra(
+            BluetoothProfile.EXTRA_STATE,
+            BluetoothProfile.STATE_DISCONNECTED
+        )
+
+        when (state) {
+
+            BluetoothProfile.STATE_CONNECTED -> {
+                DiagnosticLogger.log(
+                    "Audio device connected"
+                )
+
+                onConnected(device.address)
+            }
+
+            BluetoothProfile.STATE_DISCONNECTED -> {
+                DiagnosticLogger.log(
+                    "Audio device disconnected"
+                )
+
+                onDisconnected(device.address)
+            }
+        }
+    }
+}

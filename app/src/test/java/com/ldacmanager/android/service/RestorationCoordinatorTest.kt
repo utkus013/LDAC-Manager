@@ -1,0 +1,182 @@
+package com.ldacmanager.android.service
+
+import com.ldacmanager.android.data.DevicePreferences
+import com.ldacmanager.android.data.LdacQuality
+import org.junit.Assert.*
+import org.junit.Test
+
+class RestorationCoordinatorTest {
+    private val timers = mutableListOf<Pair<Long, () -> Unit>>()
+    private val callbacks = mutableListOf<() -> Unit>()
+    private val writes = mutableListOf<String>()
+    private var enabled = true
+    private var quality = LdacQuality.HIGH
+    private var reads = 0
+    private var fail = false
+    private var afterRead: () -> Unit = {}
+
+    private val coordinator = RestorationCoordinator(object : RestorationEnvironment {
+        override fun preference(address: String) = DevicePreferences(address, address, quality, enabled)
+        override fun log(message: String) = Unit
+        override fun delay(ms: Long, task: () -> Unit): () -> Unit {
+            val timer = ms to task
+            timers.add(timer)
+            return { timers.remove(timer) }
+        }
+
+        override fun withProfile(
+            address: String,
+            action: (RestorationProfile) -> Boolean,
+            result: (Result<Boolean>) -> Unit
+        ) {
+            callbacks.add {
+                result(runCatching {
+                    check(!fail)
+                    action(object : RestorationProfile {
+                        override fun readQuality(): LdacQuality {
+                            reads++
+                            afterRead()
+                            return LdacQuality.HIGH
+                        }
+                        override fun apply(quality: LdacQuality): Boolean {
+                            writes.add(address)
+                            return true
+                        }
+                    })
+                })
+            }
+        }
+    })
+
+    private fun tick(ms: Long = 2000) {
+        val timer = timers.removeAt(0)
+        assertEquals(ms, timer.first)
+        timer.second()
+    }
+
+    private fun deliver(index: Int = 0) = callbacks.removeAt(index).invoke()
+
+    @Test fun duplicateEventsJoinThroughVerification() {
+        var completed = 0
+        coordinator.schedule("A")
+        coordinator.schedule("A", this) { completed++ }
+        tick()
+        coordinator.schedule("A")
+        deliver()
+        coordinator.schedule("A")
+        tick(1500)
+        coordinator.schedule("A")
+        deliver()
+        assertEquals(1, completed)
+        assertEquals(listOf("A"), writes)
+        assertTrue(timers.isEmpty())
+        assertTrue(callbacks.isEmpty())
+    }
+
+    @Test fun repeatedProfileCallbackCannotWriteOrScheduleTwice() {
+        coordinator.schedule("A")
+        tick()
+        val late = callbacks.first()
+        deliver()
+        late()
+        assertEquals(listOf("A"), writes)
+        assertEquals(1, timers.size)
+        tick(1500)
+        deliver()
+        assertEquals(2, reads)
+    }
+
+    @Test fun cancelledAcquisitionDoesNoWork() {
+        coordinator.schedule("A")
+        tick()
+        coordinator.cancel("A")
+        deliver()
+        assertEquals(0, reads)
+        assertTrue(writes.isEmpty() && timers.isEmpty())
+    }
+
+    @Test fun manualWinsEvenWhenOldCallbackArrivesAfterManualCompletes() {
+        coordinator.schedule("A")
+        tick()
+        val token = coordinator.beginManual("A")
+        coordinator.schedule("A")
+        assertTrue(coordinator.finishManual("A", token))
+        deliver()
+        assertTrue(writes.isEmpty() && timers.isEmpty())
+    }
+
+    @Test fun disabledDuringReadSkipsWrite() {
+        afterRead = { enabled = false }
+        coordinator.schedule("A")
+        tick()
+        deliver()
+        assertTrue(writes.isEmpty() && timers.isEmpty())
+    }
+
+    @Test fun changedPreferenceBeforeWriteInvalidatesRequest() {
+        afterRead = { quality = LdacQuality.BALANCED }
+        coordinator.schedule("A")
+        tick()
+        deliver()
+        assertTrue(writes.isEmpty() && timers.isEmpty())
+    }
+
+    @Test fun reconnectSurvivesOlderCallback() {
+        coordinator.schedule("A")
+        tick()
+        coordinator.disconnected("A")
+        coordinator.schedule("A")
+        tick()
+        deliver(1)
+        deliver()
+        tick(1500)
+        deliver()
+        assertEquals(listOf("A"), writes)
+        assertEquals(2, reads)
+        assertTrue(timers.isEmpty())
+    }
+
+    @Test fun cancellationIsPerDevice() {
+        coordinator.schedule("A")
+        coordinator.schedule("B")
+        tick()
+        tick()
+        coordinator.cancel("A")
+        deliver()
+        deliver()
+        assertEquals(listOf("B"), writes)
+    }
+
+    @Test fun detachedListenerDoesNotCancelSharedWork() {
+        coordinator.schedule("A", this) { fail("Detached callback") }
+        coordinator.schedule("A")
+        coordinator.detach(this)
+        tick()
+        deliver()
+        tick(1500)
+        deliver()
+        assertEquals(listOf("A"), writes)
+    }
+
+    @Test fun retryBudgetIsFourAttempts() {
+        fail = true
+        coordinator.schedule("A")
+        repeat(4) {
+            tick()
+            coordinator.schedule("A")
+            deliver()
+        }
+        assertTrue(timers.isEmpty())
+    }
+
+    @Test fun cancelledVerificationCannotComplete() {
+        coordinator.schedule("A", this) { fail("Stale verification") }
+        tick()
+        deliver()
+        tick(1500)
+        coordinator.cancel("A")
+        deliver()
+        assertEquals(1, reads)
+        assertTrue(timers.isEmpty())
+    }
+}
