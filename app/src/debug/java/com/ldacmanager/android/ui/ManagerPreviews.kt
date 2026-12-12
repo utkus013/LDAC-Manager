@@ -1,14 +1,13 @@
 package com.ldacmanager.android.ui
 
-import android.view.WindowInsetsController
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.runtime.remember
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.tooling.preview.Preview
@@ -23,17 +22,11 @@ private val buds = ConnectedDevice("sample", "EarFun Air Pro 4i", true, balanced
 
 @Composable
 private fun Sample(dark: Boolean = true, devices: List<ConnectedDevice> = listOf(buds),
-                   permission: Boolean = true, saved: LdacQuality = LdacQuality.BALANCED) {
-    // PreviewActivity may be showing the opposite appearance to the emulator.
-    val view = LocalView.current
-    SideEffect {
-        val bars = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or
-            WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
-        view.windowInsetsController?.setSystemBarsAppearance(if (dark) 0 else bars, bars)
-    }
-    LDACManagerTheme(dark) {
+                   permission: Boolean = true, dynamic: Boolean = false, black: Boolean = false,
+                   loading: Boolean = false, saved: LdacQuality = LdacQuality.BALANCED) {
+    LDACManagerTheme(dark, dynamic, black) {
         ManagerScreen(AppState(devices, listOf(DevicePreferences(buds.address, buds.name, saved, true)),
-            hasBluetoothPermission = permission), {}, {}, {}, {}, { _, _ -> }, { _, _ -> }, {}, {})
+            loading = loading, hasBluetoothPermission = permission), {}, {}, {}, {}, { _, _ -> }, { _, _ -> }, {}, {})
     }
 }
 
@@ -53,4 +46,47 @@ private fun Sample(dark: Boolean = true, devices: List<ConnectedDevice> = listOf
                 ConnectedDevice("second", "Galaxy Buds Pro", true, null)))
         }
     }
+}
+
+@Preview @Composable fun PureBlack() = Sample(black = true)
+@Preview @Composable fun DynamicMain() = Sample(dynamic = true)
+@Preview @Composable fun Refreshing() = Sample(loading = true)
+
+@Composable
+private fun SettingsSample(dark: Boolean, dynamic: Boolean = false) {
+    LDACManagerTheme(dark, dynamic) {
+        SettingsScreen(UiPreferences(dynamicColors = dynamic), AppState(hasBluetoothPermission = true),
+            {}, {}, {}, {}, remember { SnackbarHostState() })
+    }
+}
+
+@Preview @Composable fun SettingsDark() = SettingsSample(true)
+@Preview @Composable fun SettingsLight() = SettingsSample(false)
+@Preview @Composable fun DynamicSettings() = SettingsSample(true, true)
+@Preview @Composable fun SettingsLarge() {
+    CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 2f)) {
+        SettingsSample(true)
+    }
+}
+
+private val samples = listOf(
+    "[18:31:51] Device 1 · Timing ms BT verified a=1 retry=0 rec=0 writes=1 same=0 profiles=2[2,1] ui=LDAC@454 n=2 op=4 try=455 wait=451 bt=457 ldac=454 req=458-460 v=3504-3506 r2v=3046 end=3507 fast@455 due=3504",
+    "[18:31:51] Device 1 · Automatic restoration verified",
+    "[18:31:48] Device 1 · Requested 990 / 909 kbps",
+    "[18:31:48] Device 1 · Scheduling restoration",
+    "[18:31:48] Companion event: CONNECTED",
+    "[18:31:47] Companion service started"
+)
+
+@Preview @Composable fun DiagnosticSample() {
+    LDACManagerTheme(true) { History(samples, null, {}, {}, {}) }
+}
+@Preview @Composable fun EmptyHistory() {
+    LDACManagerTheme(false) { History(emptyList(), null, {}, {}, {}) }
+}
+@Preview @Composable fun AboutSample() {
+    LDACManagerTheme(true) { AboutScreen({}, remember { SnackbarHostState() }) }
+}
+@Preview @Composable fun PrivacySample() {
+    LDACManagerTheme(false) { PrivacyScreen(true, {}, {}, {}, remember { SnackbarHostState() }) }
 }

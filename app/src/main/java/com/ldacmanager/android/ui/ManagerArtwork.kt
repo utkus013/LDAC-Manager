@@ -18,6 +18,15 @@ import kotlin.math.sin
 
 // Original five-column lettering. One five-bit mask per row, top to bottom.
 private val letters = mapOf(
+    'S' to listOf(15,16,16,14,1,1,30),
+    'T' to listOf(31,4,4,4,4,4,4),
+    'I' to listOf(31,4,4,4,4,4,31),
+    'O' to listOf(14,17,17,17,17,17,14),
+    'B' to listOf(30,17,17,30,17,17,30),
+    'U' to listOf(17,17,17,17,17,17,14),
+    'P' to listOf(30,17,17,30,16,16,16),
+    'V' to listOf(17,17,17,17,17,10,4),
+    'Y' to listOf(17,17,10,4,4,4,4),
     'L' to listOf(16,16,16,16,16,16,31),
     'D' to listOf(30,17,17,17,17,17,30),
     'A' to listOf(14,17,17,31,17,17,17),
@@ -31,13 +40,20 @@ private val letters = mapOf(
 
 @Composable
 internal fun Wordmark(modifier: Modifier = Modifier) {
+    DotHeading("LDAC Manager", listOf("LDAC", "MANAGER"), modifier)
+}
+
+@Composable
+internal fun DotHeading(label: String, lines: List<String>, modifier: Modifier = Modifier) {
     val ink = MaterialTheme.colorScheme.onBackground
-    Canvas(modifier.width(145.dp).aspectRatio(41f / 16).semantics {
+    val columns = lines.maxOf { it.length } * 6 - 1
+    val rows = lines.size * 9 - 2
+    Canvas(modifier.width((columns * 3.54f).dp).aspectRatio(columns.toFloat() / rows).semantics {
         heading()
-        contentDescription = "LDAC Manager"
+        contentDescription = label
     }) {
-        val step = size.width / 41
-        listOf("LDAC", "MANAGER").forEachIndexed { line, word ->
+        val step = size.width / columns
+        lines.forEachIndexed { line, word ->
             word.forEachIndexed { index, letter ->
                 letters.getValue(letter).forEachIndexed { y, mask ->
                     for (x in 0..4) if (mask and (16 shr x) != 0) {
@@ -154,15 +170,7 @@ private fun DrawScope.bud(ink: Color, base: Color) {
 @Composable
 internal fun Gear() {
     val ink = MaterialTheme.colorScheme.onBackground
-    Canvas(Modifier.size(25.dp)) {
-        scale(size.width / 24, pivot = Offset.Zero) {
-            val c = Offset(12f, 12f)
-            drawCircle(ink, 6.5f, c, style = Stroke(5.2f))
-            repeat(8) { rotate(45f * it, c) {
-                drawRoundRect(ink, Offset(10f, .7f), Size(4f, 4.4f), CornerRadius(.8f))
-            } }
-        }
-    }
+    LineIcon(Symbol.GEAR, ink)
 }
 
 @Composable

@@ -13,6 +13,6 @@ internal val Night = Palette(
 )
 
 internal val Day = Palette(
-    Color(0xFFF5F5F5), Color(0xFFEAEAEA), Color(0xFFE0E0E0), Color(0xFFD8DDDA),
+    Color(0xFFF5F5F5), Color(0xFFEAEAEA), Color(0xFFE0E0E0), Color(0xFFCDD4D0),
     Color(0xFF111111), Color(0xFF56565B), Color(0xFF236541)
 )

@@ -5,6 +5,15 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.remember
+import androidx.compose.material3.ColorScheme
+import androidx.compose.material3.dynamicDarkColorScheme
+import androidx.compose.material3.dynamicLightColorScheme
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
+import android.view.WindowInsetsController
 
 private fun Palette.scheme(dark: Boolean) =
     (if (dark) darkColorScheme() else lightColorScheme()).copy(
@@ -21,14 +30,35 @@ private fun Palette.scheme(dark: Boolean) =
 private val nightScheme = Night.scheme(true)
 private val dayScheme = Day.scheme(false)
 
+internal fun resolveScheme(
+    dark: Boolean, dynamic: Boolean, pureBlack: Boolean,
+    system: () -> ColorScheme
+): ColorScheme {
+    val mono = if (dark) nightScheme else dayScheme
+    val palette = if (dynamic) runCatching { system() }.getOrNull() else null
+    // Reserve tertiary for positive status, even with wallpaper-derived accents.
+    val scheme = palette?.copy(tertiary = mono.tertiary) ?: mono
+    return if (dark && pureBlack) scheme.copy(background = Color.Black, surface = Color.Black) else scheme
+}
+
 @Composable
 fun LDACManagerTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
+    dynamic: Boolean = false,
+    pureBlack: Boolean = false,
     content: @Composable () -> Unit
 ) {
-    MaterialTheme(
-        colorScheme = if (darkTheme) nightScheme else dayScheme,
-        typography = Typography,
-        content = content
-    )
+    val context = LocalContext.current
+    val colors = remember(context, darkTheme, dynamic, pureBlack) {
+        resolveScheme(darkTheme, dynamic, pureBlack) {
+            if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+        }
+    }
+    val view = LocalView.current
+    SideEffect {
+        val bars = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or
+            WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
+        view.windowInsetsController?.setSystemBarsAppearance(if (darkTheme) 0 else bars, bars)
+    }
+    MaterialTheme(colorScheme = colors, typography = Typography, content = content)
 }

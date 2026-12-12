@@ -2,91 +2,111 @@ package com.ldacmanager.android.ui
 
 import android.content.ClipData
 import android.os.PersistableBundle
-import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
-import com.ldacmanager.android.util.DiagnosticLogger
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.*
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.ldacmanager.android.util.DiagnosticLogger
 import kotlinx.coroutines.launch
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun DiagnosticsScreen(
-    logs: List<String>,
-    onBack: () -> Unit,
-    onClear: () -> Unit
-) {
+internal fun DiagnosticsScreen(logs: List<String>, onBack: () -> Unit, onClear: () -> Unit) {
     val status by DiagnosticLogger.status.collectAsState()
     val clipboard = LocalClipboard.current
     val scope = rememberCoroutineScope()
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text("Diagnostics") },
-                navigationIcon = {
-                    TextButton(onClick = onBack) {
-                        Text("Back")
-                    }
-                },
-                actions = {
-                    TextButton(
-                        enabled = logs.isNotEmpty(),
-                        onClick = {
-                            scope.launch {
-                                val snapshot = DiagnosticLogger.entries.value
-                                if (snapshot.isEmpty()) return@launch
-                                val clip = ClipData.newPlainText("LDAC Manager logs", snapshot.joinToString("\n"))
-                                clip.description.extras = PersistableBundle().apply {
-                                    putBoolean("android.content.extra.IS_SENSITIVE", true)
-                                }
-                                clipboard.setClipEntry(ClipEntry(clip))
+    History(logs, status, onBack, onClear) {
+        scope.launch {
+            val snapshot = DiagnosticLogger.entries.value
+            if (snapshot.isEmpty()) return@launch
+            val clip = ClipData.newPlainText("LDAC Manager logs", snapshot.joinToString("\n"))
+            clip.description.extras = PersistableBundle().apply {
+                putBoolean("android.content.extra.IS_SENSITIVE", true)
+            }
+            clipboard.setClipEntry(ClipEntry(clip))
+        }
+    }
+}
+
+@Composable
+internal fun History(
+    logs: List<String>, status: String?, back: () -> Unit, clear: () -> Unit, copy: () -> Unit
+) {
+    var confirming by rememberSaveable { mutableStateOf(false) }
+    val colors = MaterialTheme.colorScheme
+    Scaffold(contentWindowInsets = WindowInsets.safeDrawing) { pad ->
+        Box(Modifier.fillMaxSize().padding(pad), contentAlignment = Alignment.TopCenter) {
+            LazyColumn(Modifier.widthIn(max = 640.dp).fillMaxSize(),
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp)) {
+                item { PageHeader("Diagnostics", back) }
+                item {
+                    Spacer(Modifier.height(12.dp))
+                    Panel {
+                        Text("${logs.size} / 200 entries", Modifier.padding(start = 18.dp, top = 16.dp),
+                            style = MaterialTheme.typography.titleMedium)
+                        Text("Stored locally · Newest first", Modifier.padding(horizontal = 18.dp),
+                            color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+                        if (status != null) Text(status, Modifier.padding(horizontal = 18.dp, vertical = 8.dp),
+                            color = colors.error)
+                        FlowRow(Modifier.fillMaxWidth().padding(8.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                            TextButton(copy, enabled = logs.isNotEmpty()) {
+                                LineIcon(Symbol.COPY, LocalContentColor.current)
+                                Spacer(Modifier.width(8.dp))
+                                Text("Copy logs")
+                            }
+                            TextButton({ confirming = true }, enabled = logs.isNotEmpty()) {
+                                LineIcon(Symbol.DELETE, LocalContentColor.current)
+                                Spacer(Modifier.width(8.dp))
+                                Text("Clear history")
                             }
                         }
-                    ) {
-                        Text("Copy logs")
                     }
-                    TextButton(onClick = onClear) {
-                        Text("Clear")
+                    Spacer(Modifier.height(14.dp))
+                }
+                if (logs.isEmpty()) item {
+                    Column(Modifier.padding(horizontal = 16.dp, vertical = 32.dp)) {
+                        Text("No diagnostic history", style = MaterialTheme.typography.titleMedium)
+                        Text("Connection and restoration events will appear here.",
+                            color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
                     }
                 }
-            )
-        }
-    ) { padding ->
-
-        Column(Modifier.fillMaxSize().padding(padding)) {
-            Text(
-                text = status ?: "Stored locally · Latest 200 entries",
-                style = MaterialTheme.typography.bodySmall,
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
-            )
-            LazyColumn(
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(16.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                if (logs.isEmpty()) item { Text("No diagnostic events recorded.") }
                 items(logs) { entry ->
                     SelectionContainer {
-                        Text(
-                            text = entry,
-                            style = MaterialTheme.typography.bodySmall,
-                            fontFamily = FontFamily.Monospace
-                        )
+                        Text(entry, Modifier.padding(horizontal = 6.dp, vertical = 12.dp),
+                            style = MaterialTheme.typography.bodySmall, fontSize = 13.sp, lineHeight = 19.sp,
+                            letterSpacing = 0.sp, fontFamily = FontFamily.Monospace)
                     }
-
                     HorizontalDivider()
                 }
             }
         }
     }
+    if (confirming) ClearConfirmation({ confirming = false }, clear)
+}
+
+@Composable
+internal fun ClearConfirmation(dismiss: () -> Unit, clear: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = dismiss,
+        title = { Text("Clear diagnostic history?") },
+        text = {
+            Text("This will permanently delete the currently retained diagnostic logs.",
+                Modifier.verticalScroll(rememberScrollState()))
+        },
+        dismissButton = { TextButton(dismiss) { Text("Cancel") } },
+        confirmButton = {
+            TextButton({ dismiss(); clear() }) { Text("Clear history", color = MaterialTheme.colorScheme.error) }
+        }
+    )
 }

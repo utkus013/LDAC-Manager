@@ -2,5 +2,7 @@
 <full-backup-content>
     <exclude domain="sharedpref" path="ldac_manager_preferences.xml" />
     <exclude domain="sharedpref" path="ldac_manager_preferences.xml.bak" />
+    <exclude domain="sharedpref" path="ldac_ui.xml" />
+    <exclude domain="sharedpref" path="ldac_ui.xml.bak" />
     <exclude domain="root" path="no_backup/diagnostics" />
 </full-backup-content>

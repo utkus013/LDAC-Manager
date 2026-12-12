@@ -11,6 +11,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
+import androidx.compose.material3.pulltorefresh.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -34,6 +35,7 @@ private val choiceShape = RoundedCornerShape(23.dp)
 private val sectionGap = 22.dp
 private val gutter = 18.dp
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ManagerScreen(
     state: AppState,
@@ -43,7 +45,7 @@ fun ManagerScreen(
     onAssociate: (String) -> Unit,
     onQuality: (String, LdacQuality) -> Unit,
     onAutomatic: (String, Boolean) -> Unit,
-    onDiagnostics: () -> Unit,
+    onOpenSettings: () -> Unit,
     onDismissMessage: () -> Unit
 ) {
     val host = remember { SnackbarHostState() }
@@ -58,16 +60,20 @@ fun ManagerScreen(
         contentWindowInsets = WindowInsets.safeDrawing,
         snackbarHost = { SnackbarHost(host) }
     ) { padding ->
-        BoxWithConstraints(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.TopCenter) {
+        val pull = rememberPullToRefreshState()
+        BoxWithConstraints(Modifier.fillMaxSize().padding(padding)
+            .pullToRefresh(isRefreshing = state.refreshing, state = pull,
+                enabled = state.hasBluetoothPermission && state.pendingQuality.isEmpty(),
+                onRefresh = onRefresh), contentAlignment = Alignment.TopCenter) {
             val viewport = maxHeight
             Column(
                 Modifier.widthIn(max = 560.dp).fillMaxWidth()
                     .verticalScroll(rememberScrollState()).heightIn(min = viewport)
                     .padding(horizontal = 16.dp, vertical = 12.dp)
             ) {
-                Header(onRefresh, onDiagnostics)
+                Header(onOpenSettings)
                 Box(Modifier.fillMaxWidth().height(30.dp), contentAlignment = Alignment.Center) {
-                    if (state.loading && state.devices.isNotEmpty()) {
+                    if (state.pendingQuality.isNotEmpty()) {
                         LinearProgressIndicator(Modifier.fillMaxWidth().height(2.dp))
                     }
                 }
@@ -84,34 +90,32 @@ fun ManagerScreen(
                         }
                     }
                     else -> Box(
-                        Modifier.fillMaxWidth().heightIn(min = (viewport - 204.dp).coerceAtLeast(0.dp)),
+                        Modifier.fillMaxWidth().heightIn(min = (viewport - 136.dp).coerceAtLeast(0.dp)),
                         contentAlignment = Alignment.Center
                     ) {
-                        if (state.mode == ScreenMode.LOADING) CircularProgressIndicator()
-                        else EmptyState(state.mode == ScreenMode.PERMISSION, onPermission, onSettings)
+                        if (state.mode == ScreenMode.LOADING) {
+                            Text("Refreshing connected devices…", style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        } else EmptyState(state.mode == ScreenMode.PERMISSION, onPermission, onSettings)
                     }
                 }
-                Text("LDAC Manager · v0.9.4-A", Modifier.align(Alignment.CenterHorizontally).padding(top = 17.dp),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
             }
+            PullToRefreshDefaults.Indicator(
+                state = pull, isRefreshing = state.refreshing, modifier = Modifier.align(Alignment.TopCenter).padding(top = 54.dp),
+                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                color = MaterialTheme.colorScheme.primary
+            )
         }
     }
 }
 
 @Composable
-private fun Header(refresh: () -> Unit, diagnostics: () -> Unit) {
-    var expanded by remember { mutableStateOf(false) }
-    Row(Modifier.fillMaxWidth().padding(start = gutter, end = 3.dp, top = 20.dp, bottom = 5.dp),
+private fun Header(openSettings: () -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(start = gutter, end = 3.dp, top = 12.dp, bottom = 3.dp),
         verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.weight(1f)) { Wordmark() }
-        Box {
-            IconButton(onClick = { expanded = true }, modifier = Modifier.size(48.dp).semantics {
-                contentDescription = "Settings and actions"
-            }) { Gear() }
-            DropdownMenu(expanded, { expanded = false }) {
-                DropdownMenuItem(text = { Text("Refresh") }, onClick = { expanded = false; refresh() })
-                DropdownMenuItem(text = { Text("Diagnostics") }, onClick = { expanded = false; diagnostics() })
-            }
+        IconButton(openSettings, Modifier.size(48.dp).semantics { contentDescription = "Settings" }) {
+            Gear()
         }
     }
 }
@@ -127,20 +131,24 @@ private fun EmptyState(permission: Boolean, grant: () -> Unit, settings: () -> U
             textAlign = TextAlign.Center, style = MaterialTheme.typography.headlineSmall,
             fontWeight = FontWeight.Medium)
         Spacer(Modifier.height(12.dp))
-        Text(if (permission) "Allow Nearby devices access to manage Bluetooth audio. Automatic restoration is paused. If no prompt appears, open app settings and choose Permissions → Nearby devices."
-            else "Connect your LDAC earbuds to manage audio quality.",
+        Text(if (permission) "Allow Nearby devices access to manage Bluetooth audio. Automatic restoration is paused until access is restored."
+            else "Connect an LDAC-compatible audio device to manage audio quality.",
             Modifier.widthIn(max = 280.dp), textAlign = TextAlign.Center,
             style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
         if (permission) {
             Spacer(Modifier.height(22.dp))
             Button(grant, Modifier.heightIn(min = 48.dp)) { Text("Grant permission") }
+            Text("If no permission prompt appears, open app settings and allow Nearby devices access.",
+                Modifier.padding(top = 16.dp).widthIn(max = 280.dp),
+                textAlign = TextAlign.Center, style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
             TextButton(settings, Modifier.heightIn(min = 48.dp)) { Text("Open app settings") }
         }
     }
 }
 
 @Composable
-private fun Panel(content: @Composable ColumnScope.() -> Unit) {
+internal fun Panel(content: @Composable ColumnScope.() -> Unit) {
     Surface(Modifier.fillMaxWidth(), shape = cardShape, color = MaterialTheme.colorScheme.surfaceContainer,
         contentColor = MaterialTheme.colorScheme.onSurface) {
         Column(content = content)
@@ -270,10 +278,7 @@ private fun RestorationCard(checked: Boolean, enabled: Boolean, matches: Boolean
                     color = colors.onSurfaceVariant)
             }
             Spacer(Modifier.width(8.dp))
-            Switch(checked, onCheckedChange = null, enabled = enabled, colors = SwitchDefaults.colors(
-                checkedTrackColor = colors.onSurface, checkedThumbColor = colors.surface,
-                uncheckedTrackColor = colors.surfaceContainerHigh, uncheckedThumbColor = colors.outline,
-                uncheckedBorderColor = colors.outline))
+            PreferenceSwitch(checked, enabled)
         }
         if (!checked || matches) {
             Row(Modifier.padding(start = 20.dp, end = 20.dp, bottom = 17.dp, top = 3.dp),
