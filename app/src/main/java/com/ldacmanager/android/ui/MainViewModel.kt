@@ -39,6 +39,7 @@ class MainViewModel(application: Application) :
 
     private val refreshes = RefreshCoordinator<List<ConnectedDevice>>(::fetchDevices, ::publishDevices)
     private val manualRequests = mutableMapOf<String, Any>()
+    private var restoreOnNextSnapshot = false
     private var receiverRegistered = false
 
     private val session = connection.session
@@ -105,15 +106,13 @@ class MainViewModel(application: Application) :
     @SuppressLint("MissingPermission")
     private fun fetchDevices(done: (Result<List<ConnectedDevice>>) -> Unit) {
         val token = session.current() ?: return
-        val recovering = repository.permissionRecoveryPending
         if (!_state.value.hasBluetoothPermission) {
-            for (saved in repository.getDevices()) {
-                if (!session.valid(token)) return
-                if (saved.automatic && recovering) observation.set(saved, true)
-                else if (!saved.automatic && repository.needsCleanup(saved.address)) {
-                    observation.set(saved, false)
-                }
-            }
+            val recovering = repository.permissionRecoveryPending
+            if (!observation.reconcile(repository.getDevices(), recovering, repository::needsCleanup)) return
+            // Registration is independent of profile availability. A failed refresh
+            // must not cause another registration on the next startup.
+            if (recovering) repository.permissionRecoveryPending = false
+            restoreOnNextSnapshot = recovering
         }
         if (!session.valid(token)) return
 
@@ -170,7 +169,6 @@ class MainViewModel(application: Application) :
 
     private fun publishDevices(result: Result<List<ConnectedDevice>>) {
         result.onSuccess { devices ->
-            val recovering = repository.permissionRecoveryPending
             for (device in devices) {
                 if (!checkPermission()) return
                 val saved = repository.getDevice(device.address) ?: continue
@@ -178,12 +176,12 @@ class MainViewModel(application: Application) :
                 if (!device.associated) {
                     observation.set(saved, false)
                     showMessage("Automatic restoration is off. Associate ${device.name} again.")
-                } else if (recovering) {
+                } else if (restoreOnNextSnapshot) {
                     restorer.schedule(device.address, this) { refreshChanged() }
                 }
             }
             if (!checkPermission()) return
-            repository.permissionRecoveryPending = false
+            restoreOnNextSnapshot = false
             _state.update {
                 it.copy(
                     devices = devices,

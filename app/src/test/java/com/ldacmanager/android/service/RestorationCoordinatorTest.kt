@@ -15,6 +15,8 @@ class RestorationCoordinatorTest {
     private var permitted = true
     private var enabled = true
     private var quality = LdacQuality.HIGH
+    private var configured = LdacQuality.HIGH
+    private val logs = mutableListOf<String>()
     private var reads = 0
     private var failure: Exception? = null
     private var afterRead: () -> Unit = {}
@@ -22,7 +24,7 @@ class RestorationCoordinatorTest {
     private val coordinator = RestorationCoordinator(object : RestorationEnvironment {
         override fun permitted() = permitted
         override fun preference(address: String) = DevicePreferences(address, address, quality, enabled)
-        override fun log(message: String) = Unit
+        override fun log(message: String) { logs.add(message) }
         override fun delay(ms: Long, task: () -> Unit): () -> Unit {
             val timer = ms to task
             timers.add(timer)
@@ -41,7 +43,7 @@ class RestorationCoordinatorTest {
                         override fun readQuality(): LdacQuality {
                             reads++
                             afterRead()
-                            return LdacQuality.HIGH
+                            return configured
                         }
                         override fun apply(quality: LdacQuality): Boolean {
                             writes.add(address)
@@ -255,5 +257,125 @@ class RestorationCoordinatorTest {
         tick()
         deliver()
         assertTrue(timers.isEmpty() && writes.isEmpty())
+    }
+
+    private fun mismatch(priorFailures: Int = 0) {
+        coordinator.schedule("A")
+        failure = ProfileTimeout()
+        repeat(priorFailures) {
+            tick()
+            deliver()
+        }
+        failure = null
+        tick()
+        deliver()
+        configured = LdacQuality.BALANCED
+        tick(1500)
+        deliver()
+    }
+
+    @Test fun matchingInitialVerificationEndsWithoutRecovery() {
+        coordinator.schedule("A")
+        tick()
+        deliver()
+        tick(1500)
+        deliver()
+        assertEquals("Automatic restoration verified", logs.last())
+        assertEquals(1, writes.size)
+        assertTrue(timers.isEmpty() && callbacks.isEmpty())
+    }
+
+    @Test fun mismatchRecoversAndVerifiesWithinLastAvailableAttempt() {
+        mismatch(priorFailures = 2)
+        coordinator.schedule("A")
+        tick()
+        deliver()
+        configured = LdacQuality.HIGH
+        tick(1500)
+        deliver()
+        assertTrue(logs.last().contains("verified after recovery"))
+        assertEquals(2, writes.size)
+        assertTrue(timers.isEmpty() && callbacks.isEmpty())
+    }
+
+    @Test fun secondMismatchTerminatesAndReleasesDevice() {
+        mismatch()
+        tick()
+        deliver()
+        tick(1500)
+        deliver()
+        assertTrue(logs.last().contains("still differs"))
+        assertEquals(2, writes.size)
+        assertTrue(timers.isEmpty())
+        coordinator.schedule("A")
+        assertEquals(1, timers.size)
+    }
+
+    @Test fun fourthAttemptMismatchCannotExceedBudget() {
+        mismatch(priorFailures = 3)
+        assertTrue(logs.last().contains("all 4 attempts used"))
+        assertTrue(timers.isEmpty() && callbacks.isEmpty())
+        assertEquals(1, writes.size)
+    }
+
+    @Test fun temporaryRecoveryFailureDoesNotRestartRetries() {
+        mismatch()
+        tick()
+        failure = ProfileTimeout()
+        deliver()
+        assertTrue(logs.last().contains("recovery failed"))
+        assertTrue(timers.isEmpty())
+    }
+
+    @Test fun failedVerificationReadIsNotAMismatch() {
+        coordinator.schedule("A")
+        tick()
+        deliver()
+        tick(1500)
+        failure = ProfileTimeout()
+        deliver()
+        assertTrue(logs.last().contains("Verification failed"))
+        assertTrue(timers.isEmpty())
+    }
+
+    @Test fun manualChangeInvalidatesOutstandingRecoveryProfile() {
+        mismatch()
+        tick()
+        coordinator.beginManual("A")
+        deliver()
+        assertEquals(1, writes.size)
+        assertTrue(timers.isEmpty())
+    }
+
+    @Test fun disabledAutomationBlocksPendingRecovery() {
+        mismatch()
+        enabled = false
+        tick()
+        assertTrue(callbacks.isEmpty())
+        assertEquals(1, writes.size)
+    }
+
+    @Test fun disconnectCancelsRecoveryDelay() {
+        mismatch()
+        coordinator.disconnected("A")
+        assertTrue(timers.isEmpty() && callbacks.isEmpty())
+    }
+
+    @Test fun permissionLossBlocksRecoveryCallback() {
+        mismatch()
+        tick()
+        permitted = false
+        deliver()
+        assertTrue(timers.isEmpty())
+        assertEquals(1, writes.size)
+    }
+
+    @Test fun preferenceChangeDuringRecoveryReadPreventsWrite() {
+        mismatch()
+        tick()
+        afterRead = { quality = LdacQuality.CONNECTION }
+        deliver()
+        assertTrue(timers.isEmpty())
+        assertEquals(1, writes.size)
     }
 }

@@ -25,7 +25,13 @@ internal interface RestorationEnvironment {
 
 // All entry points and callbacks run on the main looper. Identity is the generation token.
 internal class RestorationCoordinator(private val env: RestorationEnvironment) {
+    private companion object {
+        const val MAX_ATTEMPTS = 4
+    }
+
     private class Operation(val address: String, val quality: LdacQuality) {
+        var attempts = 0
+        var recovering = false
         var acquisition: Any? = null
         var cancelDelay: (() -> Unit)? = null
         val listeners = mutableMapOf<Any, () -> Unit>()
@@ -92,8 +98,11 @@ internal class RestorationCoordinator(private val env: RestorationEnvironment) {
         return false
     }
 
-    private fun acquire(op: Operation, attempt: Int = 0, verify: Boolean = false) {
+    private fun acquire(op: Operation, verify: Boolean = false) {
         if (!current(op)) return
+        // Every application attempt, including recovery, consumes the same budget.
+        // Read-only verification does not consume an attempt.
+        if (!verify) op.attempts++
         op.cancelDelay = null
         val request = Any()
         op.acquisition = request
@@ -107,32 +116,50 @@ internal class RestorationCoordinator(private val env: RestorationEnvironment) {
             if (!valid()) return@withProfile
             op.acquisition = null
             when {
-                verify -> {
-                    env.log(result.fold(
-                        { if (it) "Automatic restoration verified" else "Quality verification mismatch" },
-                        { "Verification failed: ${it.message}" }
-                    ))
-                    complete(op)
-                }
+                verify -> verified(op, result)
                 result.isSuccess -> {
                     env.log(if (result.getOrThrow()) "Requested ${op.quality.title}"
                         else "Preferred quality already active")
                     op.cancelDelay = env.delay(1500) { acquire(op, verify = true) }
                 }
                 else -> {
-                    env.log("Restoration attempt ${attempt + 1}: ${result.exceptionOrNull()?.message}")
+                    env.log("Restoration attempt ${op.attempts}: ${result.exceptionOrNull()?.message}")
                     val failure = result.exceptionOrNull()
                     val retryable = failure is CodecUnavailable ||
                         failure is ProfileUnavailable || failure is ProfileTimeout
-                    if (retryable && attempt < 3) {
-                        op.cancelDelay = env.delay(2000) { acquire(op, attempt + 1) }
+                    if (!op.recovering && retryable && op.attempts < MAX_ATTEMPTS) {
+                        op.cancelDelay = env.delay(2000) { acquire(op) }
                     } else {
-                        env.log("Automatic restoration failed")
+                        env.log(if (op.recovering) "Verification recovery failed: ${failure?.message}"
+                            else "Automatic restoration failed")
                         complete(op)
                     }
                 }
             }
         })
+    }
+
+    private fun verified(op: Operation, result: Result<Boolean>) {
+        when {
+            result.isFailure -> {
+                val stage = if (op.recovering) "Recovery verification" else "Verification"
+                env.log("$stage failed: ${result.exceptionOrNull()?.message}")
+            }
+            result.getOrThrow() -> env.log(
+                if (op.recovering) "Automatic restoration verified after recovery"
+                else "Automatic restoration verified"
+            )
+            op.recovering -> env.log("Verification recovery failed: configured LDAC quality still differs")
+            op.attempts >= MAX_ATTEMPTS ->
+                env.log("Quality verification mismatch: all $MAX_ATTEMPTS attempts used, no recovery")
+            else -> {
+                op.recovering = true
+                env.log("Quality verification mismatch: scheduling one recovery attempt")
+                op.cancelDelay = env.delay(2000) { acquire(op) }
+                return
+            }
+        }
+        complete(op)
     }
 
     private fun complete(op: Operation) {

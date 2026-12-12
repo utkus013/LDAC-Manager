@@ -67,37 +67,4 @@ class PreferencesRepository(context: Context) {
             .mapNotNull { getDevice(it) }
             .sortedBy { it.name }
     }
-
-    fun removeDevice(address: String) {
-        val addresses = prefs
-            .getStringSet("devices", emptySet())
-            .orEmpty()
-            .toMutableSet()
-
-        addresses.remove(address)
-
-        prefs.edit()
-            .putStringSet("devices", addresses)
-            .remove("${address}_name")
-            .remove("${address}_quality")
-            .remove("${address}_automatic")
-            .remove("${address}_cleanup")
-            .apply()
-    }
-
-    var restoreAfterBoot: Boolean
-        get() = prefs.getBoolean("restore_after_boot", true)
-        set(value) {
-            prefs.edit()
-                .putBoolean("restore_after_boot", value)
-                .apply()
-        }
-
-    var theme: String
-        get() = prefs.getString("theme", "SYSTEM") ?: "SYSTEM"
-        set(value) {
-            prefs.edit()
-                .putString("theme", value)
-                .apply()
-        }
 }

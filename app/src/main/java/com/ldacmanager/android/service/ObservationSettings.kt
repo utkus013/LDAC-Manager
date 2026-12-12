@@ -18,6 +18,39 @@ internal class ObservationSettings(
     private class Change(val device: DevicePreferences, val enable: Boolean, val ready: () -> Unit)
     private val changes = mutableMapOf<String, Change>()
 
+    // Called on UI initialization or permission recovery, independently of A2DP connectivity.
+    fun reconcile(
+        devices: List<DevicePreferences>,
+        recovering: Boolean,
+        needsCleanup: (String) -> Boolean
+    ): Boolean {
+        val token = session.current() ?: return false
+        for (device in devices) {
+            if (!session.valid(token)) return false
+            val address = device.address
+            when {
+                !device.automatic -> if (needsCleanup(address)) set(device, false)
+                recovering -> set(device, true)
+                else -> {
+                    val present = try {
+                        associated(address)
+                    } catch (e: Exception) {
+                        log("Association check failed: ${e.message}")
+                        if (session.valid(token)) report("Could not check association for ${device.name}.")
+                        continue
+                    }
+                    if (!session.valid(token)) return false
+                    if (!present) {
+                        cancel(address)
+                        save(device.copy(automatic = false), false)
+                        report("Automatic restoration is off. Associate ${device.name} again.")
+                    }
+                }
+            }
+        }
+        return session.valid(token)
+    }
+
     fun set(device: DevicePreferences, enabled: Boolean, ready: () -> Unit = {}) {
         val address = device.address
         val next = Change(device, enabled, ready)
