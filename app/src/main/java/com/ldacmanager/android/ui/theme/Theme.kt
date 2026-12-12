@@ -11,6 +11,7 @@ import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import android.view.WindowInsetsController
@@ -30,6 +31,18 @@ private fun Palette.scheme(dark: Boolean) =
 private val nightScheme = Night.scheme(true)
 private val dayScheme = Day.scheme(false)
 
+internal fun Color.contrastWith(other: Color): Float {
+    val a = luminance()
+    val b = other.luminance()
+    return (maxOf(a, b) + .05f) / (minOf(a, b) + .05f)
+}
+
+private fun ColorScheme.selectionInk(): Color {
+    val paired = maxOf(onSecondaryContainer, onSurface, compareBy { it.contrastWith(secondaryContainer) })
+    if (paired.contrastWith(secondaryContainer) >= 7f) return paired
+    return maxOf(paired, Color.Black, Color.White, compareBy { it.contrastWith(secondaryContainer) })
+}
+
 internal fun resolveScheme(
     dark: Boolean, dynamic: Boolean, pureBlack: Boolean,
     system: () -> ColorScheme
@@ -37,7 +50,7 @@ internal fun resolveScheme(
     val mono = if (dark) nightScheme else dayScheme
     val palette = if (dynamic) runCatching { system() }.getOrNull() else null
     // Reserve tertiary for positive status, even with wallpaper-derived accents.
-    val scheme = palette?.copy(tertiary = mono.tertiary) ?: mono
+    val scheme = palette?.copy(tertiary = mono.tertiary, onSecondaryContainer = palette.selectionInk()) ?: mono
     return if (dark && pureBlack) scheme.copy(background = Color.Black, surface = Color.Black) else scheme
 }
 

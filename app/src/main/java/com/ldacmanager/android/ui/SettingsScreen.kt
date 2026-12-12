@@ -1,7 +1,8 @@
 package com.ldacmanager.android.ui
 
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.ui.graphics.graphicsLayer
+import com.ldacmanager.android.LocalBackProgress
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
@@ -23,7 +24,10 @@ internal fun PageHeader(title: String, back: () -> Unit) {
     Row(Modifier.fillMaxWidth().padding(top = 14.dp, bottom = 6.dp),
         verticalAlignment = Alignment.CenterVertically) {
         IconButton(back, Modifier.size(48.dp).semantics { contentDescription = "Back" }) {
-            LineIcon(Symbol.BACK)
+            val progress = LocalBackProgress.current
+            Box(Modifier.graphicsLayer { translationX = -8.dp.toPx() * progress.value }) {
+                LineIcon(Symbol.BACK)
+            }
         }
         Spacer(Modifier.width(12.dp))
         DotHeading(title, listOf(title.uppercase()))
@@ -99,9 +103,7 @@ internal fun SettingsScreen(
             Setting(Symbol.PALETTE, "Theme", settings.theme.label) { selecting = true }
             Setting(Symbol.DYNAMIC, "Dynamic colors", "Use system color palette", settings.dynamicColors,
                 divider = true) { update(settings.copy(dynamicColors = !settings.dynamicColors)) }
-            val blackHint = if (settings.pureBlack && !settings.dark(isSystemInDarkTheme()))
-                "Saved · Applies only in dark mode" else "Use true black background"
-            Setting(Symbol.BLACK, "Pure black dark theme", blackHint,
+            Setting(Symbol.BLACK, "Pure black dark theme", "Use true black background in dark mode.",
                 settings.pureBlack, divider = true) { update(settings.copy(pureBlack = !settings.pureBlack)) }
         }
         Section("Interaction") {
@@ -135,19 +137,24 @@ internal fun SettingsScreen(
 
 @Composable
 internal fun ThemeDialog(current: ThemeMode, dismiss: () -> Unit, choose: (ThemeMode) -> Unit) {
-    AlertDialog(onDismissRequest = dismiss, title = { Text("Theme") }, text = {
-        Column(Modifier.verticalScroll(rememberScrollState()).selectableGroup()) {
-            ThemeMode.entries.forEach { mode ->
-                Row(Modifier.fillMaxWidth().selectable(mode == current, role = Role.RadioButton) {
-                    choose(mode)
-                }.heightIn(min = 54.dp), verticalAlignment = Alignment.CenterVertically) {
-                    RadioButton(mode == current, onClick = null)
-                    Spacer(Modifier.width(14.dp))
-                    Text(mode.label, style = MaterialTheme.typography.bodyLarge)
+    // Keep the list and Cancel together without the dialog's message-to-action gap.
+    AlertDialog(onDismissRequest = dismiss, title = { Text("Theme") }, confirmButton = {
+        Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End) {
+            Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).selectableGroup()) {
+                ThemeMode.entries.forEach { mode ->
+                    Row(Modifier.fillMaxWidth().selectable(mode == current, role = Role.RadioButton) {
+                        choose(mode)
+                    }.heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+                        RadioButton(mode == current, onClick = null)
+                        Spacer(Modifier.width(14.dp))
+                        Text(mode.label, style = MaterialTheme.typography.bodyLarge,
+                            color = MaterialTheme.colorScheme.onSurface)
+                    }
                 }
             }
+            TextButton(dismiss) { Text("Cancel") }
         }
-    }, confirmButton = { TextButton(dismiss) { Text("Cancel") } })
+    })
 }
 
 @Composable

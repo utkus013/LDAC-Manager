@@ -101,7 +101,7 @@ internal fun ClearConfirmation(dismiss: () -> Unit, clear: () -> Unit) {
         onDismissRequest = dismiss,
         title = { Text("Clear diagnostic history?") },
         text = {
-            Text("This will permanently delete the currently retained diagnostic logs.",
+            Text("This will delete the currently retained diagnostic logs.",
                 Modifier.verticalScroll(rememberScrollState()))
         },
         dismissButton = { TextButton(dismiss) { Text("Cancel") } },

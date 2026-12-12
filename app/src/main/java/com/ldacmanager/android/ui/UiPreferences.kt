@@ -4,7 +4,7 @@ import android.content.Context
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-internal const val VERSION_LABEL = "LDAC Manager · v0.9.4-B"
+internal const val VERSION_LABEL = "LDAC Manager · v0.9.4-C"
 
 internal enum class ThemeMode(val label: String) {
     SYSTEM("System default"), LIGHT("Light"), DARK("Dark")

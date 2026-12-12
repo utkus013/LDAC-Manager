@@ -1,6 +1,12 @@
 package com.ldacmanager.android.ui
 
 import android.graphics.Rect
+import androidx.activity.BackEventCompat
+import androidx.compose.material3.dynamicDarkColorScheme
+import androidx.compose.material3.dynamicLightColorScheme
+import com.ldacmanager.android.InternalBack
+import com.ldacmanager.android.ui.theme.contrastWith
+import com.ldacmanager.android.ui.theme.resolveScheme
 import android.os.SystemClock
 import android.view.InputDevice
 import android.view.MotionEvent
@@ -155,5 +161,67 @@ class SettingsInteractionTest {
         click(VERSION_LABEL)
         node("LDAC Manager")
         node(VERSION_LABEL)
+    }
+
+    @Test fun predictiveCancelThenCommitOncePerLevelAndReleaseRoot() {
+        var page by mutableStateOf(Page.ABOUT)
+        val progress = mutableFloatStateOf(0f)
+        val commits = AtomicInteger()
+        render {
+            InternalBack(page, progress) {
+                commits.incrementAndGet()
+                page = page.parent
+            }
+            androidx.compose.material3.Text(page.name)
+        }
+        fun dispatch(action: androidx.activity.OnBackPressedDispatcher.() -> Unit) {
+            activity!!.onActivity { it.onBackPressedDispatcher.action() }
+            instrumentation.waitForIdleSync()
+        }
+        val event = BackEventCompat(0f, 0f, .7f, BackEventCompat.EDGE_LEFT)
+        node("ABOUT")
+        dispatch { dispatchOnBackStarted(event) }
+        dispatch { dispatchOnBackProgressed(event) }
+        assertEquals(.7f, progress.floatValue, .01f)
+        dispatch { dispatchOnBackCancelled() }
+        node("ABOUT")
+        assertEquals(0, commits.get())
+        assertEquals(0f, progress.floatValue, .01f)
+        dispatch { dispatchOnBackStarted(event) }
+        dispatch { onBackPressed() }
+        node("SETTINGS")
+        assertEquals(1, commits.get())
+        dispatch { onBackPressed() }
+        node("MAIN")
+        assertEquals(2, commits.get())
+        dispatch { assertFalse(hasEnabledCallbacks()) }
+    }
+
+    @Test fun backDismissesThemeBeforeSettings() {
+        val commits = AtomicInteger()
+        render {
+            InternalBack(Page.SETTINGS, remember { mutableFloatStateOf(0f) }) { commits.incrementAndGet() }
+            SettingsScreen(UiPreferences(), AppState(), { fail() }, {}, {}, {}, remember { SnackbarHostState() })
+        }
+        click("Theme")
+        node("Cancel")
+        instrumentation.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
+        node("Dynamic colors")
+        assertEquals(0, commits.get())
+    }
+
+    @Test fun qualityContrastAcrossAppearanceModes() {
+        val context = instrumentation.targetContext
+        for (dynamic in listOf(false, true)) for (mode in 0..2) {
+            val dark = mode != 0
+            val colors = resolveScheme(dark, dynamic, mode == 2) {
+                if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+            }
+            val selected = colors.onSecondaryContainer.contrastWith(colors.secondaryContainer)
+            val normal = colors.onSurface.contrastWith(colors.surfaceContainer)
+            val muted = colors.onSurfaceVariant.contrastWith(colors.surfaceContainer)
+            android.util.Log.i("LDACContrast", "dynamic=$dynamic mode=$mode selected=$selected normal=$normal muted=$muted")
+            assertTrue(minOf(selected, normal, muted) >= 4.5f)
+        }
     }
 }
