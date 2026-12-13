@@ -25,6 +25,14 @@ preference for each device and automatically restore it on connection.
 
 No root, Shizuku, Accessibility Service or internet access required.
 
+> [!IMPORTANT]
+> Although LDAC Manager has undergone extensive automated and
+> physical testing, real-world hardware validation is currently
+> limited to a single phone and Bluetooth audio device combination.
+>
+> Compatibility with other hardware remains largely unverified.
+> Bug reports and compatibility reports are encouraged.
+
 ## Screenshots
 
 <div align="center">
