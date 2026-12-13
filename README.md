@@ -28,9 +28,9 @@ No root, Shizuku, Accessibility Service or internet access required.
 ## Screenshots
 
 <div align="center">
-<img src="docs/screenshots/main-light.webp" width="240" alt="Light theme">
-<img src="docs/screenshots/main-dark.webp" width="240" alt="Pure black theme">
-<img src="docs/screenshots/settings-dark.webp" width="240" alt="Settings">
+<img src="docs/screenshots/main-light.png" width="240" alt="Light theme">
+<img src="docs/screenshots/main-dark.png" width="240" alt="Pure black theme">
+<img src="docs/screenshots/settings-dark.png" width="240" alt="Settings">
 </div>
 
 ## Features
