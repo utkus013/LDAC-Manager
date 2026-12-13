@@ -1,0 +1,74 @@
+name: Compatibility report
+description: Share your experience with a phone and Bluetooth audio device.
+title: "[Compatibility]: "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Both successful and unsuccessful compatibility reports are welcome.
+        Only report functionality you have actually tested.
+
+  - type: input
+    id: version
+    attributes:
+      label: LDAC Manager version
+    validations:
+      required: true
+
+  - type: input
+    id: phone
+    attributes:
+      label: Phone manufacturer and model
+    validations:
+      required: true
+
+  - type: input
+    id: android
+    attributes:
+      label: Android version and manufacturer software
+    validations:
+      required: true
+
+  - type: input
+    id: audio
+    attributes:
+      label: Bluetooth audio device
+    validations:
+      required: true
+
+  - type: dropdown
+    id: result
+    attributes:
+      label: Overall compatibility
+      options:
+        - Fully working in tested scenarios
+        - Partially working
+        - Not working
+    validations:
+      required: true
+
+  - type: checkboxes
+    id: scenarios
+    attributes:
+      label: Successfully tested functionality
+      description: Select only scenarios you tested successfully.
+      options:
+        - label: Device association
+        - label: Manual quality selection
+        - label: Automatic restoration while app is open
+        - label: Automatic restoration while app is minimized
+        - label: Automatic restoration after dismissal from recent apps
+        - label: Automatic restoration after reboot and unlock
+
+  - type: textarea
+    id: notes
+    attributes:
+      label: Additional observations
+      description: Include failures, limitations or required manufacturer settings.
+
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Diagnostic logs
+      description: Optional. Remove sensitive information before sharing.
+      render: text
