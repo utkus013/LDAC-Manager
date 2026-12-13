@@ -47,6 +47,52 @@ and provide matching dependency sources and notices for incorporated code.
 Keep required notices and mark modified upstream files. Private production
 credentials are excluded. Recipients can build and sign their own copies.
 
+## v1.0 binary distribution
+
+The accompanying **LDAC-Manager-v1.0-source.zip** contains the production
+source tree, both license texts, this document, upstream notices and library
+sources. Distribute it beside the APK with equally accessible downloads.
+See [source distribution](SOURCE_DISTRIBUTION.md) for provenance and build details.
+
+The release mapping and DEX class definitions give direct class matches for
+46 resolved artifacts. Another 21 have a version marker without a matched
+class, two have a license entry without a matched class and two have no
+direct match. The other 32 coordinates are three BOMs and 29 variant metadata
+entries. See INVENTORY.tsv inside the source package for per-module evidence.
+Inlining, merging and resource processing limit what a class count can prove.
+
+### Additional upstream attributions
+
+The upstream [kotlinx.coroutines 1.9.0 NOTICE](https://github.com/Kotlin/kotlinx.coroutines/blob/1.9.0/license/NOTICE.txt)
+includes the following attribution, also supplied in notices/COROUTINES-NOTICE.txt.
+
+> kotlinx.coroutines library.
+> Copyright 2016-2024 JetBrains s.r.o and contributors
+
+The [Kotlin project copyright header](https://github.com/JetBrains/kotlin/blob/v2.2.10/license/COPYRIGHT.txt)
+is included in notices/KOTLIN-COPYRIGHT.txt. Kotlin's separate compiler NOTICE
+describes the compiler distribution. The APK includes standard library code,
+not the compiler distribution.
+
+AndroidX Emoji2 1.4.0 embeds relocated adapter and runtime code in its AAR.
+This code does not appear as a separate application dependency.
+
+- [Emoji metadata adapters and schema](https://android.googlesource.com/platform/external/noto-fonts/+/5254d1e7e65c6826ee5a7a797ad6927c2714355d/emoji-compat-flatbuffers/)
+  include code credited to The Android Open Source Project, under Apache 2.0.
+  No Noto font is distributed with the app.
+- [FlatBuffers Java 1.12.0](https://repo.maven.apache.org/maven2/com/google/flatbuffers/flatbuffers-java/1.12.0/flatbuffers-java-1.12.0.pom)
+  is licensed under Apache 2.0. The upstream Emoji2 build relocates both
+  packages into androidx.emoji2.text.flatbuffer. Original notices remain
+  in the respective files.
+- [Graphics Path 1.0.1 native sources](https://android.googlesource.com/platform/frameworks/support/+/8a05a22af450d589ef911d772a001a49dcb05b71/graphics/graphics-path/src/main/cpp/)
+  include Apache 2.0 headers and Android Open Source Project credits. The
+  source package supplements the Kotlin source JAR with C++, headers,
+  linker map, CMake configuration and the module build script.
+
+The release uses Android resource processing and scoped R8 optimization.
+The library source extracts retain upstream content and attribution. IDE
+ownership lists, archive manifests and unrelated tests are omitted.
+
 ## Resolved modules
 
 ```text
