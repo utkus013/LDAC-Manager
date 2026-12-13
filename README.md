@@ -1,26 +1,87 @@
+<div align="center">
+
+<img src="app/src/main/res/mipmap-xxxhdpi/ic_launcher.png" width="112" alt="LDAC Manager icon">
+
 # LDAC Manager
 
-Choose an LDAC quality preference for each Bluetooth audio device and restore
-it automatically when that device reconnects. LDAC Manager runs locally on
-Android 12 or newer. It needs no root, Shizuku, Accessibility Service or internet access.
+**Your preferred LDAC quality, automatically restored.**
 
-## Install and set up
+An open-source, privacy-focused LDAC quality manager for Android.
 
-1. In this project's GitHub Releases, download **LDAC-Manager-v1.0.apk** and
-   compare its SHA-256 with the release checksum. Install it using Android's
-   package installer. If prompted, allow installation from the source you used.
-2. Connect LDAC-capable headphones or earbuds. Enable LDAC in Android's
-   Bluetooth device settings if necessary.
-3. Open LDAC Manager, grant Nearby devices access and approve the association
-   for the connected device in Android's companion chooser.
-4. Choose a quality mode. Enable **Automatic restoration** to request it again
-   on connection. Each device has its own saved preference.
+![Android](https://img.shields.io/badge/Android-12%2B-3DDC84?logo=android&logoColor=white)
+![Version](https://img.shields.io/badge/Version-1.0-blue)
+![License](https://img.shields.io/badge/License-GPLv3-orange)
+![Root](https://img.shields.io/badge/Root-Not%20required-lightgrey)
 
-If Android reports a signature conflict with a development build, export any
-diagnostics you need and note your settings before removing that installation.
-Removal resets local data and may require a fresh companion association.
+[![Download](https://img.shields.io/badge/Download-LDAC%20Manager-black?style=for-the-badge&logo=github)](https://github.com/utkus013/LDAC-Manager/releases/latest)
 
-## What the selection means
+</div>
+
+## Overview
+
+Android can reset your preferred LDAC quality when a Bluetooth
+audio device reconnects. LDAC Manager lets you save a quality
+preference for each device and automatically restore it on connection.
+
+No root, Shizuku, Accessibility Service or internet access required.
+
+## Screenshots
+
+<div align="center">
+<img src="docs/screenshots/main-light.webp" width="240" alt="Light theme">
+<img src="docs/screenshots/main-dark.webp" width="240" alt="Pure black theme">
+<img src="docs/screenshots/settings-dark.webp" width="240" alt="Settings">
+</div>
+
+## Features
+
+- **Automatic restoration** — Restore your saved LDAC quality
+  when your audio device reconnects.
+- **Per-device preferences** — Configure each Bluetooth audio
+  device independently.
+- **Four quality modes** — High quality, Balanced, Connection
+  priority and Adaptive.
+- **Codec information** — Inspect the configured codec, sample
+  rate, bit depth and channel mode.
+- **Verification** — Check whether the configured quality
+  matches your saved preference.
+- **Event-driven operation** — No continuous polling,
+  periodic jobs or foreground service.
+- **Customizable appearance** — Light, dark, pure black and
+  dynamic color themes.
+- **Local diagnostics** — Inspect, copy and clear recent
+  restoration history.
+- **Privacy-focused** — No internet permission, advertising,
+  analytics or tracking.
+
+## Installation
+
+1. Download **LDAC-Manager-v1.0.apk** from the
+   [latest release](https://github.com/utkus013/LDAC-Manager/releases/latest).
+2. Compare its SHA-256 checksum with the published release checksum.
+3. Install the APK using Android's package installer.
+   If prompted, allow installation from the source you used.
+
+If Android reports a signature conflict with a development build,
+export any diagnostics you need and note your settings before
+removing that installation. Removal resets local data and may
+require a fresh companion association.
+
+## Getting started
+
+1. Connect your LDAC-capable headphones or earbuds.
+2. Enable LDAC in Android's Bluetooth device settings if necessary.
+3. Open LDAC Manager and grant Nearby devices access.
+4. Approve the device association through Android's companion chooser.
+5. Select your preferred audio quality.
+6. Enable **Automatic restoration**.
+
+Each device has its own saved preference.
+
+Pull down to refresh connected devices, or use the refresh
+option in Settings.
+
+## Audio quality modes
 
 | Preference | Nominal setting |
 |---|---|
@@ -29,51 +90,127 @@ Removal resets local data and may require a fresh companion association.
 | Connection priority | 330 / 303 kbps |
 | Adaptive | Best effort |
 
-These are codec preferences. Actual transmission bitrate depends on Android,
-the audio device and the connection. The app checks the configured value after
-automatic restoration. You can still turn restoration off while using another codec.
+These values represent codec preferences, not measurements
+of instantaneous transmission bitrate.
 
-Pull down to refresh, or open Settings to refresh devices, change appearance
-and haptics, or inspect the local diagnostic history.
+Actual bitrate depends on Android, the audio device and
+the connection. LDAC Manager verifies the configured value
+after automatic restoration.
 
-## Compatibility and privacy
+You can disable automatic restoration even when another
+audio codec is active.
 
-Android's non-public Bluetooth methods can change or be restricted. Association
-does not guarantee codec access. Background restrictions and force-stop can
-prevent restoration. The app cannot add LDAC support to incompatible hardware.
+## Compatibility
 
-Production emulator checks covered APIs 31, 33, 35, 36 and 37. Physical testing
-used a Xiaomi 13T with EarFun Air Pro 4i. See [testing](docs/TESTING.md) for limits.
+LDAC Manager requires Android 12 (API 31) or newer and
+an LDAC-capable audio device.
 
-Device preferences and up to 200 diagnostic entries stay in app-private storage.
-Sharing copied logs is your choice. See [privacy](PRIVACY.md).
+Android's non-public Bluetooth methods can change or be
+restricted. Companion association does not guarantee codec
+access on every device.
 
-## Build
+Background restrictions and force-stop can prevent automatic
+restoration. The app cannot add LDAC support to incompatible hardware.
 
-Use JDK 25, Android SDK Platform 37 and the included Gradle 9.6.0 wrapper.
-Set ANDROID_HOME to your SDK or configure the SDK in Android Studio.
-The first build needs access to the configured dependency repositories.
+### Validation
 
-```sh
-sh gradlew :app:assembleDebug
-sh gradlew :app:assembleRelease
-```
+| Environment | Result |
+|---|---|
+| Android 12 — API 31 | Emulator tested |
+| Android 12L — API 32 | Not directly tested |
+| Android 13 — API 33 | Emulator tested |
+| Android 14 — API 34 | Not directly tested |
+| Android 15 — API 35 | Emulator tested |
+| Android 16 — API 36 | Emulator and physical testing |
+| Android 17 — API 37 | Emulator tested |
 
-On Windows use `gradlew.bat` instead of `sh gradlew`. APKs appear under
-`app/build/outputs/apk/`. The release task produces an unsigned optimized APK.
-Use your own signing identity for independent builds. Official signing credentials
-are unnecessary for building and are never distributed.
+Physical testing was performed using a Xiaomi 13T running
+HyperOS 3 with EarFun Air Pro 4i earbuds.
 
-See [architecture](docs/ARCHITECTURE.md), [testing](docs/TESTING.md) and
-[contributing](CONTRIBUTING.md).
+The v1.0 release validation included 223 passing automated
+tests across the JVM and instrumentation suites.
 
-## Credits and license
+Emulator testing does not establish real Bluetooth codec
+compatibility or manufacturer-specific background behavior.
 
-Project creator and maintainer — **[GitHub username pending]**. The maintainer
-directed the product, performed physical testing and validated the release.
-OpenAI tools assisted with development, documentation and artwork references.
+See the [full validation record](docs/TESTING.md) for
+test coverage, results and limitations.
 
-Original project contributions use [GPL-3.0-only](LICENSE).
-[Third-party notices](THIRD_PARTY_NOTICES.md) describe upstream terms.
-LDAC is a trademark of Sony Corporation. This independent project has no
-affiliation with Sony, Google, EarFun or Android device manufacturers.
+## Privacy
+
+LDAC Manager operates locally and requests no internet permission.
+
+Device preferences and up to 200 diagnostic entries are stored
+in app-private storage. Android backup rules exclude these files.
+
+Diagnostic messages are sanitized before storage, but users
+should still review logs before sharing them.
+
+See the [privacy documentation](PRIVACY.md) for details.
+
+## Building from source
+
+### Requirements
+
+- JDK 25
+- Android SDK Platform 37
+- Included Gradle 9.6.0 wrapper
+
+Set `ANDROID_HOME` to your Android SDK location or configure
+the SDK in Android Studio.
+
+The first build requires access to the configured dependency
+repositories.
+
+### Build commands
+
+Linux / macOS:
+
+    sh gradlew :app:assembleDebug
+    sh gradlew :app:assembleRelease
+
+Windows:
+
+    .\gradlew.bat :app:assembleDebug
+    .\gradlew.bat :app:assembleRelease
+
+APKs are generated under `app/build/outputs/apk/`.
+
+The release task produces an unsigned optimized APK.
+Use your own signing identity for independent builds.
+
+Official production signing credentials are not required
+for building and are never distributed.
+
+## Documentation
+
+| Document | Description |
+|---|---|
+| [Architecture](docs/ARCHITECTURE.md) | Bluetooth access, restoration logic, component relationships and internal behavior |
+| [Testing](docs/TESTING.md) | Regression tests, release validation and compatibility evidence |
+| [Privacy](PRIVACY.md) | Permissions, local storage and diagnostic data |
+| [Contributing](CONTRIBUTING.md) | Development and compatibility reporting guidelines |
+| [Changelog](CHANGELOG.md) | Release history |
+| [Third-party notices](THIRD_PARTY_NOTICES.md) | Dependencies, attribution and upstream licensing |
+
+## Credits
+
+Project creator and maintainer — **[utkus013](https://github.com/utkus013)**.
+
+The maintainer directed the product, performed physical
+testing and validated the release.
+
+OpenAI tools assisted with development, documentation
+and artwork references.
+
+## License
+
+Original project contributions are licensed under
+[GNU General Public License v3.0 only](LICENSE).
+
+Third-party components retain their respective licenses.
+See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+
+LDAC is a trademark of Sony Corporation. This independent
+project has no affiliation with Sony, Google, EarFun or
+Android device manufacturers.
