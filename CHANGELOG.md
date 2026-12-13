@@ -1,550 +1,276 @@
 # Changelog
 
-# 
+This document records the development history of LDAC Manager.
 
-# This document records the development history of LDAC Manager.
+Version 1.0 is the first public release. All preceding versions represent internal development milestones and were not publicly distributed.
 
-# 
+## v1.0 — First stable release
 
-# Version 1.0 is the first public release. All preceding versions represent internal development milestones and were not publicly distributed.
+### Features
 
-# 
+- - Per-device LDAC quality preferences.
 
-# v1.0 — First stable release
+- - Four quality modes: High quality, Balanced, Connection priority and Adaptive.
 
-# 
+- - Automatic quality restoration when associated Bluetooth audio devices reconnect.
 
-# Features
+- - Configured codec information and restoration verification.
 
-# 
+- - Light, dark, pure black and dynamic color appearance options.
 
-# Per-device LDAC quality preferences.
+- - Configurable haptic feedback.
 
-# 
+- - Persistent, privacy-conscious diagnostic history.
 
-# Four quality modes: High quality, Balanced, Connection priority and Adaptive.
+- - Event-driven background operation without continuous polling.
 
-# 
+- - No root, Shizuku, Accessibility Service or internet permission required.
 
-# Automatic quality restoration when associated Bluetooth audio devices reconnect.
+### Publication
 
-# 
+- - Released under GPL-3.0-only.
 
-# Configured codec information and restoration verification.
+- - Added source code documentation and explanatory comments.
 
-# 
+- - Published architecture diagrams, testing records and compatibility limitations.
 
-# Light, dark, pure black and dynamic color appearance options.
+- - Added privacy documentation, contribution guidelines and third-party notices.
 
-# 
+- - Prepared the public repository and application screenshots.
 
-# Configurable haptic feedback.
+The final APK is byte-for-byte identical to the validated v1.0-RC1 production binary.
 
-# 
+## Internal development milestones
 
-# Persistent, privacy-conscious diagnostic history.
+### v1.0-RC1 — Production release candidate
 
-# 
+- - Introduced a dedicated production signing identity.
 
-# Event-driven background operation without continuous polling.
+- - Added a release signing and verification script.
 
-# 
+- - Aligned application version metadata with the first stable release.
 
-# No root, Shizuku, Accessibility Service or internet permission required.
+- - Corrected an R8 optimization-related startup failure involving Kotlin collection classes.
 
-# 
+- - Retained release optimization with a targeted preservation rule.
 
-# Publication
+- - Reduced the APK size to approximately 2.5 MiB.
 
-# 
+- - Verified native library alignment for 16 KB page-size compatibility.
 
-# Released under GPL-3.0-only.
+- - Inspected production APK permissions, manifest, signing and backup configuration.
 
-# 
+Validation included 213 JVM tests and 10 Android instrumentation tests, production emulator checks on APIs 31, 33, 35, 36 and 37, and physical acceptance of the signed production APK.
 
-# Added source code documentation and explanatory comments.
+### v0.9.5-A — Final interface corrections
 
-# 
+- - Restored consistent spacing between cards when LDAC is inactive.
 
-# Published architecture diagrams, testing records and compatibility limitations.
+- - Clarified the automatic restoration description when another codec is active.
 
-# 
+- - Preserved the existing Bluetooth behavior and restoration architecture.
 
-# Added privacy documentation, contribution guidelines and third-party notices.
+This milestone concluded application development before release engineering.
 
-# 
+### v0.9.5 — Pre-release correctness and launcher identity
 
-# Prepared the public repository and application screenshots.
+- - Added recovery controls for unsuccessful diagnostic history deletion.
 
-# 
+- - Corrected stale restoration generations during rapid reconnection on legacy companion callback paths.
 
-# The final APK is byte-for-byte identical to the validated v1.0-RC1 production binary.
+- - Improved connected-device presentation when Bluetooth is disabled or a device disconnects.
 
-# 
+- - Replaced unsafe framework exception details with controlled user-facing messages.
 
-# Internal development milestones
+- - Allowed automatic restoration to be disabled while LDAC is inactive.
 
-# 
+- - Introduced a custom dot-matrix waveform launcher icon.
 
-# v1.0-RC1 — Production release candidate
+- - Added adaptive, monochrome and legacy launcher icon resources.
 
-# 
+Validation: 213 JVM tests and 10 Android instrumentation tests passed.
 
-# Introduced a dedicated production signing identity.
+### v0.9.4-C — Interface refinement and navigation
 
-# 
+- - Corrected internal predictive back navigation.
 
-# Added a release signing and verification script.
+- - Removed unwanted full-screen scaling and fading during internal back gestures.
 
-# 
+- - Improved back gesture cancellation and completion handling.
 
-# Aligned application version metadata with the first stable release.
+- - Refined the theme selection dialog.
 
-# 
+- - Improved selected-quality contrast across appearance modes.
 
-# Corrected an R8 optimization-related startup failure involving Kotlin collection classes.
+- - Clarified pure black appearance and diagnostic deletion descriptions.
 
-# 
+Validation: 201 JVM tests and 9 Android instrumentation tests passed.
 
-# Retained release optimization with a targeted preservation rule.
+### v0.9.4-B — Settings and appearance
 
-# 
+- - Expanded application settings and appearance controls.
 
-# Reduced the APK size to approximately 2.5 MiB.
+- - Added system, light and dark theme selection.
 
-# 
+- - Introduced dynamic colors and pure black dark appearance.
 
-# Verified native library alignment for 16 KB page-size compatibility.
+- - Added configurable haptic feedback.
 
-# 
+- - Integrated diagnostic history, device refresh and application information into Settings.
 
-# Inspected production APK permissions, manifest, signing and backup configuration.
+- - Added permissions and privacy explanations.
 
-# 
+### v0.9.4-A — Interface redesign
 
-# Validation included 213 JVM tests and 10 Android instrumentation tests, production emulator checks on APIs 31, 33, 35, 36 and 37, and physical acceptance of the signed production APK.
+- - Introduced a redesigned Material 3 interface.
 
-# 
+- - Added custom dot-matrix headings and locally drawn visual elements.
 
-# v0.9.5-A — Final interface corrections
+- - Redesigned connected-device information and audio quality selection.
 
-# 
+- - Improved the presentation of automatic restoration controls.
 
-# Restored consistent spacing between cards when LDAC is inactive.
+- - Established a consistent monochrome visual identity.
 
-# 
+### v0.9.3-B — Readiness-assisted restoration
 
-# Clarified the automatic restoration description when another codec is active.
+- - Introduced readiness-assisted automatic restoration using existing UI codec observations.
 
-# 
+- - Allowed a pending restoration to advance when active LDAC was observed.
 
-# Preserved the existing Bluetooth behavior and restoration architecture.
+- - Required independent Bluetooth profile validation before submitting a codec request.
 
-# 
+- - Preserved the ordinary restoration fallback for background operation.
 
-# This milestone concluded application development before release engineering.
+- - Maintained bounded retry and verification behavior.
 
-# 
+- - Avoided additional Bluetooth inspections and continuous polling.
 
-# v0.9.5 — Pre-release correctness and launcher identity
+Development measurements indicated approximately 74% lower application latency in the foreground and 68% lower latency while minimized on the tested hardware.
 
-# 
+These measurements represent the timing of configured quality application, not instantaneous audio bitrate or universal performance guarantees.
 
-# Added recovery controls for unsuccessful diagnostic history deletion.
+### v0.9.3-A — Restoration performance measurement
 
-# 
+- - Added monotonic restoration timing instrumentation.
 
-# Corrected stale restoration generations during rapid reconnection on legacy companion callback paths.
+- - Recorded Bluetooth profile acquisition, codec readiness, request and verification intervals.
 
-# 
+- - Added per-operation counters for attempts, retries, recovery and codec writes.
 
-# Improved connected-device presentation when Bluetooth is disabled or a device disconnects.
+- - Measured existing UI codec observations without introducing additional Bluetooth inspections.
 
-# 
+- - Preserved the existing restoration timing policy.
 
-# Replaced unsafe framework exception details with controlled user-facing messages.
+Validation: 133 JVM tests passed.
 
-# 
+### v0.9.2 — Privacy and persistent diagnostics
 
-# Allowed automatic restoration to be disabled while LDAC is inactive.
+- - Introduced persistent, app-private diagnostic history.
 
-# 
+- - Limited retained history to 200 entries.
 
-# Introduced a custom dot-matrix waveform launcher icon.
+- - Added neutral device labels and diagnostic identifier filtering.
 
-# 
+- - Implemented asynchronous diagnostic storage and clearing.
 
-# Added adaptive, monochrome and legacy launcher icon resources.
+- - Marked copied diagnostic history as sensitive clipboard content.
 
-# 
+- - Excluded device preferences and diagnostics from Android backup and transfer rules.
 
-# Validation: 213 JVM tests and 10 Android instrumentation tests passed.
+- - Improved terminal diagnostics when LDAC is inactive.
 
-# 
+Validation: 114 JVM tests passed.
 
-# v0.9.4-C — Interface refinement and navigation
+### v0.9.1 — Companion API compatibility
 
-# 
+- - Introduced version-specific companion association and presence observation handling.
 
-# Corrected internal predictive back navigation.
+- - Added support for modern association IDs and Android presence events.
 
-# 
+- - Preserved compatibility with legacy address-based observation.
 
-# Removed unwanted full-screen scaling and fading during internal back gestures.
+- - Normalized overlapping companion and A2DP connection callbacks.
 
-# 
+- - Improved duplicate restoration prevention across callback sources.
 
-# Improved back gesture cancellation and completion handling.
+- - Distinguished Bluetooth audio connection events from BLE proximity.
 
-# 
+- - Improved association resolution, reassociation and chooser lifecycle handling.
 
-# Refined the theme selection dialog.
+- - Preserved existing healthy observation registrations during upgrades.
 
-# 
+Validation: 90 JVM tests passed.
 
-# Improved selected-quality contrast across appearance modes.
+### v0.9 — Verification recovery and startup reconciliation
 
-# 
+- - Added one bounded recovery cycle following a confirmed configuration mismatch.
 
-# Clarified pure black appearance and diagnostic deletion descriptions.
+- - Kept recovery within the existing restoration attempt budget.
 
-# 
+- - Added startup reconciliation of saved automatic restoration preferences.
 
-# Validation: 201 JVM tests and 9 Android instrumentation tests passed.
+- - Improved handling of missing companion associations and pending observation cleanup.
 
-# 
+- - Preserved saved quality preferences when associations became unavailable.
 
-# v0.9.4-B — Settings and appearance
+- - Avoided unnecessary registration of healthy observations.
 
-# 
+Validation: 54 JVM tests passed.
 
-# Expanded application settings and appearance controls.
+### v0.8.3 — Observation and permission consistency
 
-# 
+- - Serialized automatic restoration enablement and observation registration.
 
-# Added system, light and dark theme selection.
+- - Persisted automatic restoration only after successful observation registration.
 
-# 
+- - Added cleanup tracking for unsuccessful observation removal.
 
-# Introduced dynamic colors and pure black dark appearance.
+- - Improved handling of Nearby devices permission denial, revocation and regrant.
 
-# 
+- - Prevented obsolete callbacks from resuming after permission recovery.
 
-# Added configurable haptic feedback.
+- - Preserved saved device preferences during permission loss.
 
-# 
+Validation: 38 JVM tests passed.
 
-# Integrated diagnostic history, device refresh and application information into Settings.
+Post-reboot restoration was also physically demonstrated on the tested phone after unlocking, without opening the application or introducing a boot receiver.
 
-# 
+### v0.8.2 — Profile acquisition and retry handling
 
-# Added permissions and privacy explanations.
+- - Introduced a five-second Bluetooth profile acquisition timeout.
 
-# 
+- - Ensured exactly-once delivery of profile acquisition results.
 
-# v0.9.4-A — Interface redesign
+- - Added cleanup for late and repeated profile callbacks.
 
-# 
+- - Introduced coordinated UI refresh handling.
 
-# Introduced a redesigned Material 3 interface.
+- - Prevented overlapping refreshes and obsolete UI results.
 
-# 
+- - Distinguished temporary restoration failures from terminal failures.
 
-# Added custom dot-matrix headings and locally drawn visual elements.
+- - Preserved bounded restoration retries.
 
-# 
+Validation: 26 JVM tests passed.
 
-# Redesigned connected-device information and audio quality selection.
+### v0.8.1 — Shared restoration coordination
 
-# 
+- - Introduced an application-scoped restoration coordinator shared by UI and background service paths.
 
-# Improved the presentation of automatic restoration controls.
+- - Added independent restoration operation ownership for each device.
 
-# 
+- - Prevented duplicate restoration operations.
 
-# Established a consistent monochrome visual identity.
+- - Prioritized manual quality selections over older automatic operations.
 
-# 
+- - Improved cancellation throughout asynchronous restoration stages.
 
-# v0.9.3-B — Readiness-assisted restoration
+- - Added safeguards against obsolete Bluetooth callbacks.
 
-# 
+Validation: 12 JVM tests passed.
 
-# Introduced readiness-assisted automatic restoration using existing UI codec observations.
+For detailed implementation information, see Architecture.
 
-# 
-
-# Allowed a pending restoration to advance when active LDAC was observed.
-
-# 
-
-# Required independent Bluetooth profile validation before submitting a codec request.
-
-# 
-
-# Preserved the ordinary restoration fallback for background operation.
-
-# 
-
-# Maintained bounded retry and verification behavior.
-
-# 
-
-# Avoided additional Bluetooth inspections and continuous polling.
-
-# 
-
-# Development measurements indicated approximately 74% lower application latency in the foreground and 68% lower latency while minimized on the tested hardware.
-
-# 
-
-# These measurements represent the timing of configured quality application, not instantaneous audio bitrate or universal performance guarantees.
-
-# 
-
-# v0.9.3-A — Restoration performance measurement
-
-# 
-
-# Added monotonic restoration timing instrumentation.
-
-# 
-
-# Recorded Bluetooth profile acquisition, codec readiness, request and verification intervals.
-
-# 
-
-# Added per-operation counters for attempts, retries, recovery and codec writes.
-
-# 
-
-# Measured existing UI codec observations without introducing additional Bluetooth inspections.
-
-# 
-
-# Preserved the existing restoration timing policy.
-
-# 
-
-# Validation: 133 JVM tests passed.
-
-# 
-
-# v0.9.2 — Privacy and persistent diagnostics
-
-# 
-
-# Introduced persistent, app-private diagnostic history.
-
-# 
-
-# Limited retained history to 200 entries.
-
-# 
-
-# Added neutral device labels and diagnostic identifier filtering.
-
-# 
-
-# Implemented asynchronous diagnostic storage and clearing.
-
-# 
-
-# Marked copied diagnostic history as sensitive clipboard content.
-
-# 
-
-# Excluded device preferences and diagnostics from Android backup and transfer rules.
-
-# 
-
-# Improved terminal diagnostics when LDAC is inactive.
-
-# 
-
-# Validation: 114 JVM tests passed.
-
-# 
-
-# v0.9.1 — Companion API compatibility
-
-# 
-
-# Introduced version-specific companion association and presence observation handling.
-
-# 
-
-# Added support for modern association IDs and Android presence events.
-
-# 
-
-# Preserved compatibility with legacy address-based observation.
-
-# 
-
-# Normalized overlapping companion and A2DP connection callbacks.
-
-# 
-
-# Improved duplicate restoration prevention across callback sources.
-
-# 
-
-# Distinguished Bluetooth audio connection events from BLE proximity.
-
-# 
-
-# Improved association resolution, reassociation and chooser lifecycle handling.
-
-# 
-
-# Preserved existing healthy observation registrations during upgrades.
-
-# 
-
-# Validation: 90 JVM tests passed.
-
-# 
-
-# v0.9 — Verification recovery and startup reconciliation
-
-# 
-
-# Added one bounded recovery cycle following a confirmed configuration mismatch.
-
-# 
-
-# Kept recovery within the existing restoration attempt budget.
-
-# 
-
-# Added startup reconciliation of saved automatic restoration preferences.
-
-# 
-
-# Improved handling of missing companion associations and pending observation cleanup.
-
-# 
-
-# Preserved saved quality preferences when associations became unavailable.
-
-# 
-
-# Avoided unnecessary registration of healthy observations.
-
-# 
-
-# Validation: 54 JVM tests passed.
-
-# 
-
-# v0.8.3 — Observation and permission consistency
-
-# 
-
-# Serialized automatic restoration enablement and observation registration.
-
-# 
-
-# Persisted automatic restoration only after successful observation registration.
-
-# 
-
-# Added cleanup tracking for unsuccessful observation removal.
-
-# 
-
-# Improved handling of Nearby devices permission denial, revocation and regrant.
-
-# 
-
-# Prevented obsolete callbacks from resuming after permission recovery.
-
-# 
-
-# Preserved saved device preferences during permission loss.
-
-# 
-
-# Validation: 38 JVM tests passed.
-
-# 
-
-# Post-reboot restoration was also physically demonstrated on the tested phone after unlocking, without opening the application or introducing a boot receiver.
-
-# 
-
-# v0.8.2 — Profile acquisition and retry handling
-
-# 
-
-# Introduced a five-second Bluetooth profile acquisition timeout.
-
-# 
-
-# Ensured exactly-once delivery of profile acquisition results.
-
-# 
-
-# Added cleanup for late and repeated profile callbacks.
-
-# 
-
-# Introduced coordinated UI refresh handling.
-
-# 
-
-# Prevented overlapping refreshes and obsolete UI results.
-
-# 
-
-# Distinguished temporary restoration failures from terminal failures.
-
-# 
-
-# Preserved bounded restoration retries.
-
-# 
-
-# Validation: 26 JVM tests passed.
-
-# 
-
-# v0.8.1 — Shared restoration coordination
-
-# 
-
-# Introduced an application-scoped restoration coordinator shared by UI and background service paths.
-
-# 
-
-# Added independent restoration operation ownership for each device.
-
-# 
-
-# Prevented duplicate restoration operations.
-
-# 
-
-# Prioritized manual quality selections over older automatic operations.
-
-# 
-
-# Improved cancellation throughout asynchronous restoration stages.
-
-# 
-
-# Added safeguards against obsolete Bluetooth callbacks.
-
-# 
-
-# Validation: 12 JVM tests passed.
-
-# 
-
-# For detailed implementation information, see Architecture.
-
-# 
-
-# For release validation, hardware coverage and known testing limitations, see Testing.
+For release validation, hardware coverage and known testing limitations, see Testing.
 
