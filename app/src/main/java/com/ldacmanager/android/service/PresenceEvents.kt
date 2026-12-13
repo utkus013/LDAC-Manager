@@ -7,6 +7,9 @@ import com.ldacmanager.android.bluetooth.CompanionController
 import com.ldacmanager.android.data.PreferencesRepository
 import com.ldacmanager.android.util.DiagnosticLogger
 
+/**
+ * Connect service events to saved preferences and restoration even when no UI refresh listener exists.
+ */
 internal class PresenceEvents(context: Context, restorer: RestorationCoordinator) {
     private val connection = BluetoothConnectionManager(context)
     private val repository = PreferencesRepository(context)

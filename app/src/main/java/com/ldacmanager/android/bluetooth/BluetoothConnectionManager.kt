@@ -12,6 +12,9 @@ import android.os.Looper
 
 internal class BluetoothDisabled : IllegalStateException("Bluetooth unavailable")
 
+/**
+ * Lend an A2DP proxy only for the duration of the action. Permission loss invalidates both work and delivery.
+ */
 class BluetoothConnectionManager(context: Context) {
 
     private val context = context.applicationContext

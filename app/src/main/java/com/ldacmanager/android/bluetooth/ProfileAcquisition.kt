@@ -10,6 +10,9 @@ internal class ProfileTimeout : TimeoutException("Bluetooth profile acquisition 
 internal class CodecUnavailable(message: String, val observedNonLdac: String? = null) : IllegalStateException(message)
 
 // Main-looper confined. Claim the request before invoking any potentially reentrant action.
+/**
+ * The timeout covers binding only. Once claimed, the action owns completion and late proxies only need closing.
+ */
 internal class ProfileAcquisition<P, T>(
     private val action: (P) -> T,
     private val close: (P) -> Unit,

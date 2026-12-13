@@ -8,6 +8,9 @@ internal enum class PresenceEvent {
 }
 
 // Application-scoped, main-looper confined. There is no time-based reconnect lockout.
+/**
+ * Merge audio and companion edges per address. A pending legacy loss probe makes readiness hints ambiguous.
+ */
 internal class PresenceAdapter(
     private val sdk: Int,
     private val session: PermissionSession,

@@ -22,6 +22,10 @@ import com.ldacmanager.android.service.ReadinessTicket
 import com.ldacmanager.android.service.RestorationPolicy
 import com.ldacmanager.android.service.ObservationSettings
 
+/**
+ * Publish only accepted refresh snapshots. A codec read can advance a matching pending restoration,
+ * but the restoration acquires its own profile and checks the device again before writing.
+ */
 class MainViewModel(application: Application) :
     AndroidViewModel(application) {
 

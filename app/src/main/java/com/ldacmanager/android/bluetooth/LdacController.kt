@@ -5,6 +5,10 @@ import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothProfile
 import com.ldacmanager.android.data.LdacQuality
 
+/**
+ * Read the live configuration again for a write so negotiation fields survive a change of LDAC preference.
+ * Successful invocation only submits a request. A later read establishes the configured preference.
+ */
 object LdacController {
 
     private fun getConfig(

@@ -6,6 +6,9 @@ import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 
 // Directory resolution is lazy because Android can create noBackupFilesDir on access.
+/**
+ * Stage a complete snapshot before replacement so a partial write cannot become the next startup history.
+ */
 internal class DiagnosticFile(private val root: () -> File) : HistoryStore {
     private val directory by lazy { File(root(), "diagnostics") }
     private val file get() = File(directory, "history.txt")

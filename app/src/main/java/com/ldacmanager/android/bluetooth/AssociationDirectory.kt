@@ -3,6 +3,9 @@ package com.ldacmanager.android.bluetooth
 internal data class Association(val id: Int?, val address: String?)
 
 // Always resolve from a fresh snapshot. IDs identify association records, not hardware.
+/**
+ * Require a unique round trip between the address used by preferences and the current association record.
+ */
 internal class AssociationDirectory(
     private val sdk: Int,
     private val session: PermissionSession,

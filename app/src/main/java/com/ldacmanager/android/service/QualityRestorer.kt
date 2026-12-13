@@ -13,6 +13,9 @@ import com.ldacmanager.android.util.DiagnosticLogger
 
 import com.ldacmanager.android.data.LdacQuality
 
+/**
+ * Share restoration ownership across service and UI lifetimes without retaining an Activity.
+ */
 internal class QualityRestorer private constructor(context: Context) {
     companion object {
         private var instance: QualityRestorer? = null

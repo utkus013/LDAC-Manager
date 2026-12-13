@@ -6,6 +6,9 @@ import com.ldacmanager.android.util.DiagnosticText
 
 // CDM registration is synchronous. Serialize reentrant requests per address and
 // apply only the latest desired state when a platform call returns.
+/**
+ * Persist enablement after registration succeeds. Disabling takes effect even if Android needs a later cleanup.
+ */
 internal class ObservationSettings(
     private val session: PermissionSession,
     private val associated: (String) -> Boolean,

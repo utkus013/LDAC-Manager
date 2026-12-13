@@ -8,6 +8,9 @@ internal enum class Origin { BT, ADDRESS, INFO, A2DP, APP }
 internal class Arrival(val source: Origin, val time: Long, val replacesLegacyConnection: Boolean = false)
 
 // Main-looper only. No device identifiers, wall times or platform error text.
+/**
+ * Keep the original arrival as the latency reference when a UI observation advances an existing operation.
+ */
 internal class RestorationTiming(
     private val arrival: Arrival,
     private val normalized: Long,

@@ -16,6 +16,9 @@ internal interface HistoryStore {
 
 // Callers update the in-memory snapshot immediately. Only the serial executor
 // touches the store. Its lock is never held by a caller waiting for file I/O.
+/**
+ * Clearing advances the generation so an older load or queued write cannot repopulate the visible history.
+ */
 internal class DiagnosticHistory(
     private val worker: Executor,
     private val now: () -> OffsetDateTime = OffsetDateTime::now

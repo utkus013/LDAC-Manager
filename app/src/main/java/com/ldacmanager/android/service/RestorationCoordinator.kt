@@ -27,6 +27,11 @@ internal interface RestorationEnvironment {
 }
 
 // All entry points and callbacks run on the main looper. Identity is the generation token.
+/**
+ * Hold one automatic operation per address across delays, acquisitions and verification.
+ * Manual selection takes ownership before its proxy arrives. An old callback must still match both
+ * the operation and its acquisition before it can act. Recovery spends the same application budget.
+ */
 internal class RestorationCoordinator(
     private val env: RestorationEnvironment,
     private val now: () -> Long = System::nanoTime,

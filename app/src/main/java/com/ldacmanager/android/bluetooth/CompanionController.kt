@@ -11,6 +11,9 @@ import android.content.Context
 import android.content.IntentSender
 import android.os.Build
 
+/**
+ * Keep Android chooser and observation API differences here so callers can continue using device addresses.
+ */
 class CompanionController(context: Context) {
 
     private val manager = context.getSystemService(
