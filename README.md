@@ -62,9 +62,7 @@ No root, Shizuku, Accessibility Service or internet access required.
 3. Install the APK using Android's package installer.
    If prompted, allow installation from the source you used.
 
-If Android reports a signature conflict with a development build,
-export any diagnostics you need and note your settings before
-removing that installation. Removal resets local data and may
+Removal resets local data and may
 require a fresh companion association.
 
 ## Getting started
